@@ -21,6 +21,9 @@ import java.time.format.DateTimeFormatter;
  * the quickest confirmation that a deploy moved to the version that was intended. The build
  * timestamp is shown alongside because two builds of the same version are otherwise
  * indistinguishable on screen.
+ * <p>
+ * The blue heading spans the terminal's full width and follows a resize: the board repaints with
+ * the new size on WINCH, and the heading pads itself to it. The same on pbs's and overlord's boards.
  */
 @Component
 @Profile("production")
@@ -29,7 +32,7 @@ public class VersionItem extends DashboardItem {
   private static final DateTimeFormatter TIMESTAMP_FORMAT =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Europe/Stockholm"));
 
-  private static final String HEADING = "SL-Commuter Service";
+  static final String HEADING = "SL-Commuter Service";
 
   private static final String UNKNOWN = "unknown";
 
@@ -61,7 +64,7 @@ public class VersionItem extends DashboardItem {
   public void redraw(Terminal terminal, int startRow, int maxRows, int maxCols) {
     BuildProperties build = buildProperties.getIfAvailable();
 
-    printAt(terminal, HEADING, startRow, 1, maxRows, maxCols,
+    printAt(terminal, headingLine(maxCols), startRow, 1, maxRows, maxCols,
       AttributedStyle.WHITE, AttributedStyle.BLUE, true);
 
     printAt(terminal, "Version:", startRow + 1, 1, maxRows, maxCols);
@@ -74,5 +77,13 @@ public class VersionItem extends DashboardItem {
 
     printAt(terminal, "Started:", startRow + 3, 1, maxRows, maxCols);
     printAt(terminal, STARTED_AT, startRow + 3, VALUE_COLUMN, maxRows, maxCols);
+  }
+
+  /** The heading, exactly as wide as the terminal: padded with spaces, or cut on a narrower one. */
+  static String headingLine(int width) {
+    if (width <= HEADING.length()) {
+      return HEADING.substring(0, Math.max(width, 0));
+    }
+    return HEADING + " ".repeat(width - HEADING.length());
   }
 }

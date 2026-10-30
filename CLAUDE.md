@@ -528,7 +528,9 @@ because time passed, and nothing runs at that moment to say so.
 assigned a start row by `DashboardService` from each item's `rowCount()` — inserting one never
 requires editing its neighbours. `refresh()` is for expensive state (a query) and runs only on
 data events; `redraw()` also runs on a bare resize and must stay cheap. Current items: `VersionItem`
-(`BuildProperties`), `RealtimePollingItem`, `ActiveUsersItem`.
+(`BuildProperties`), `RealtimePollingItem`, `ActiveUsersItem`. `VersionItem`'s blue heading is padded to
+the terminal's width on every draw, so it spans the window and follows a resize — the same on pbs's
+and overlord's boards (2026-10-30).
 
 **Console logging is detached** once the board is up, by removing the `CONSOLE` appender named in
 `logback-spring.xml`. It stays attached through startup on purpose: a deployment that fails before
