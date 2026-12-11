@@ -323,9 +323,19 @@ way when adding a job. It was incomplete once, and the missing `SharedRouteClean
 | `GtfsDownloadJob` | `0 0 5 * * *` (Europe/Stockholm) + `ApplicationReadyEvent` | Runs the GTFS pipeline. A second method at `0 0 0 * * *` prunes old `gtfs_download_log` entries. `@Profile("!test")` |
 | `JvmMemoryMonitorJob` | every 10 min (`fixedRate`) | Logs heap, non-heap and old-gen — see I1 in the frontend `CLAUDE.md` for what the numbers meant on Render |
 | `DashboardRefreshJob` | `0 0 * * * *` | Repaints the terminal dashboard hourly. The only clock in that feature — see the Terminal dashboard section |
+| `HeartbeatJob` | every 15 min (`fixedRate`), first at startup | Logs the fixed line `Heartbeat` — see Heartbeat below |
 
-`spring.task.scheduling.pool.size=3`: the memory monitor and the dashboard refresh must both be
-able to run while the GTFS pipeline holds a thread for a long stretch.
+`spring.task.scheduling.pool.size=3`: the memory monitor, the dashboard refresh and the heartbeat must
+be able to run while the GTFS pipeline holds a thread for a long stretch. All three are instant.
+
+### Heartbeat
+
+`HeartbeatJob` logs `Heartbeat` at INFO every 15 minutes, through the normal logger and so into
+`publicbackend.log`. Alloy on the Mini reads that file into Loki as `service="sl-dashboard"`, and the
+Grafana *Health* dashboard and alert rules (scripts repo, `observability/`) treat a missing heartbeat as
+"down or stuck": this backend can be quiet for hours, so silence alone proves nothing. Keep the text exactly
+`Heartbeat`, and keep it on the normal logger and appender, never a separate one: the point is that it
+proves the whole chain (app → file → Alloy → Loki) and that the scheduler still gets a thread.
 
 ---
 
