@@ -36,7 +36,7 @@ self-documenting.
 
 Personal Stockholm commuter dashboard backend. Handles Google OAuth2 authentication, user management (access requests, allowed users), settings persistence, and AI interpretation of SL deviation messages via the Claude API. Serves the developer and a few friends.
 
-- **Backend:** Spring Boot 4.1.0 (Java 25)
+- **Backend:** Spring Boot 4.2.1 (Java 25)
 - **Frontend:** React SPA on GitHub Pages at `https://sl.tarnvik.com`
 - **Production hosting:** a Mac Mini at home, reached at `https://api2.tarnvik.com`
 - **Database:** MySQL 8.x everywhere — `commuter_prod` in Docker on the Mini, `commuter` locally
@@ -85,7 +85,8 @@ MySQL in Docker on the same machine (commuter_prod)
 ```
 
 Only port 443 is open at the firewall; :8081 is never reachable from outside. Because Caddy terminates TLS
-and forwards plain HTTP, `production` sets `server.forward-headers-strategy=native` — without it Spring
+and forwards plain HTTP, `production` sets `server.request.header.forwarded.strategy=web-server` (before Spring
+Boot 4.2: `server.forward-headers-strategy=native`) — without it Spring
 builds the OAuth2 `redirect_uri` as `http://`, and Google rejects it.
 
 Authentication flow:
