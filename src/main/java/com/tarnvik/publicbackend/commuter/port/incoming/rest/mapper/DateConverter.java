@@ -6,12 +6,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 @Component
 public class DateConverter {
   private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
   private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+  private static final DateTimeFormatter TIME_FORMATTER =
+    DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.of("Europe/Stockholm"));
 
   @DateFormat
   public String formatDateTime(LocalDateTime dateTime) {
@@ -19,6 +22,15 @@ public class DateConverter {
       return null;
     }
     return dateTime.format(DATE_TIME_FORMATTER);
+  }
+
+  /** The Stockholm wall clock time of an instant, for output meant to be read by a person. */
+  @LocalTimeFormat
+  public String formatLocalTime(Instant instant) {
+    if (instant == null) {
+      return null;
+    }
+    return TIME_FORMATTER.format(instant);
   }
 
   @LocalDateFormat

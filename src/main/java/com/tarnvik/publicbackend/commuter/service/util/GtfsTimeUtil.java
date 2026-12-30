@@ -72,6 +72,11 @@ public class GtfsTimeUtil {
     return localDateTime.atZone(ZONE).toInstant();
   }
 
+  /** The calendar date in Stockholm at the given moment. */
+  public static LocalDate toLocalDate(Instant instant) {
+    return LocalDate.ofInstant(instant, ZONE);
+  }
+
   /** The instant a scheduled time falls on, given the service day the trip belongs to. */
   public static Instant toInstant(LocalDate serviceDate, int secondsSinceServiceMidnight) {
     return serviceDate.atTime(12, 0)

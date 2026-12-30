@@ -8,11 +8,16 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.GroupKey;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.LiveTrip;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.selectors.GtfsTripInfoSelector;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.selectors.GtfsTripInfoSelectorFactory;
+import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.util.GtfsUtil;
+import com.tarnvik.publicbackend.commuter.service.util.GtfsTimeUtil;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,8 +66,8 @@ import java.util.stream.Collectors;
  *
  * <p><b>{@code activeServiceIdsByDate}</b> — the calendar. "On 2026-07-28, these service patterns run."
  * It exists so you can ask "which of the thousands of trips actually run today?" — because the timetable
- * contains every variant: weekdays, weekends, holidays, summer schedules. Nothing in the code asks that
- * question yet.
+ * contains every variant: weekdays, weekends, holidays, summer schedules. Asked by
+ * {@link #findScheduledCalls}.
  *
  * <p>And one bucket that isn't loaded from the database but computed when the dataset is built:
  *
@@ -197,6 +202,53 @@ public class GtfsDataset {
       .filter(stop -> !stop.hasParentStation())
       .filter(stop -> stopName.trim().equalsIgnoreCase(stop.getStopName()))
       .findFirst();
+  }
+
+  /**
+   * The trips of a route group that call at one station and later at another, on one service day, leaving the
+   * first within the given span. Sorted by departure.
+   * <p>
+   * The order of the two stations is what decides the direction, so no direction id has to be known. Both are
+   * <em>parent station</em> ids. A trip that skips either of them (a short turn or an X variant) is left out,
+   * since it is no use to somebody travelling between them.
+   * <p>
+   * Only the given service day is searched. A trip that sets out before midnight and calls after it belongs to
+   * the day before and is not found.
+   */
+  public List<ScheduledCall> findScheduledCalls(GroupKey groupKey, String fromStationId, String toStationId,
+                                                LocalDate serviceDate, Instant earliest, Instant latest) {
+    Set<String> activeServiceIds = activeServiceIdsByDate.getOrDefault(serviceDate, Set.of());
+    List<ScheduledCall> calls = new ArrayList<>();
+    for (GtfsTripInfo trip : tripInfoById.values()) {
+      if (!activeServiceIds.contains(trip.getServiceId()) || !trip.getGroupKey().equals(groupKey)) {
+        continue;
+      }
+      Optional<GtfsStopTimeInfo> call = findCallBefore(trip, fromStationId, toStationId);
+      if (call.isEmpty()) {
+        continue;
+      }
+      Instant departure = GtfsTimeUtil.toInstant(serviceDate,
+        GtfsTimeUtil.toSecondsSinceServiceMidnight(call.get().getDepartureTime()));
+      if (!departure.isBefore(earliest) && !departure.isAfter(latest)) {
+        calls.add(new ScheduledCall(trip, call.get(), departure));
+      }
+    }
+    calls.sort(Comparator.comparing(ScheduledCall::departure));
+    return calls;
+  }
+
+  /** The trip's call at {@code fromStationId}, or empty unless it calls at {@code toStationId} after that. */
+  private Optional<GtfsStopTimeInfo> findCallBefore(GtfsTripInfo trip, String fromStationId, String toStationId) {
+    GtfsStopTimeInfo from = null;
+    for (GtfsStopTimeInfo stopTime : trip.getStopTimes()) {
+      String stationId = GtfsUtil.getSafeParent(stopTime.getStop()).map(GtfsStopInfo::getStopId).orElse(null);
+      if (from == null && fromStationId.equals(stationId)) {
+        from = stopTime;
+      } else if (from != null && toStationId.equals(stationId)) {
+        return Optional.of(from);
+      }
+    }
+    return Optional.empty();
   }
 
   /**

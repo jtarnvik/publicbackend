@@ -1,8 +1,10 @@
 package com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic;
 
+import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdates;
 import lombok.Builder;
 import lombok.Value;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -24,6 +26,8 @@ import java.util.List;
 @Value
 @Builder
 public class RouteData {
+  public static final String STATUS_OK = "OK";
+
   /** {@code "OK"}, or a short description of why the data could not be produced. */
   String status;
 
@@ -35,4 +39,22 @@ public class RouteData {
 
   /** How the chain terminates and what is approaching beyond it. Null when the view is not focused. */
   RouteFocus focus;
+
+  /**
+   * The trip updates the vehicles' delays were taken from, for every trip in the feed and not only this
+   * group's. Internal only, never sent to the live view. Marked unavailable when the data could not be
+   * produced.
+   */
+  @Builder.Default
+  GtfsTripUpdates tripUpdates = GtfsTripUpdates.unavailable();
+
+  /**
+   * When the realtime feeds were fetched. The poll loop keeps its previous value when a cycle fails, so data
+   * can be old without anything else here saying so. Null when the data could not be produced.
+   */
+  Instant fetchedAt;
+
+  public boolean isOk() {
+    return STATUS_OK.equals(status);
+  }
 }

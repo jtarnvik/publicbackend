@@ -1,0 +1,90 @@
+package com.tarnvik.publicbackend.commuter;
+
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteAssessment;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteGap;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteTripStatus;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
+import com.tarnvik.publicbackend.commuter.port.outgoing.rest.claude.ClaudeProvider;
+import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
+import com.tarnvik.publicbackend.commuter.service.CommuteService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class CommuteEndpointTest {
+  private static final Instant NOON = Instant.parse("2026-09-01T10:00:00Z");
+
+  @Autowired MockMvc mockMvc;
+  @MockitoBean CommuteService commuteService;
+  @MockitoBean ClaudeProvider claudeProvider;
+  @MockitoBean PushoverProvider pushoverProvider;
+
+  private static RequestPostProcessor admin() {
+    return oauth2Login().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+  }
+
+  @Test
+  void anAdminGetsTheVerdictAndTheNumbersBehindIt() throws Exception {
+    CommuteAssessment train = CommuteAssessment.builder()
+      .verdict(CommuteVerdict.YELLOW)
+      .reasons(List.of("because"))
+      .tripCounts(Map.of(CommuteTripStatus.MISSING, 1L))
+      .gaps(List.of(new CommuteGap(new CommuteWindow(NOON, NOON.plusSeconds(60)), Duration.ofMinutes(10),
+        Duration.ofMinutes(20))))
+      .trips(List.of(CommuteTrip.builder().tripId("t1").line("43").status(CommuteTripStatus.MISSING)
+        .scheduled(NOON).build()))
+      .build();
+    when(commuteService.createReport(CommuteLeg.AFTERNOON)).thenReturn(CommuteReport.builder()
+      .leg(CommuteLeg.AFTERNOON).createdAt(NOON).verdict(CommuteVerdict.YELLOW).train(train)
+      .metro(new CommuteMetro(3, 0, null)).cancellationsKnown(true).build());
+
+    mockMvc.perform(get("/api/admin/commute").param("leg", "AFTERNOON").with(admin()))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.verdict").value("YELLOW"))
+      .andExpect(jsonPath("$.createdAt").value("12:00:00"))
+      .andExpect(jsonPath("$.bus").isEmpty())
+      .andExpect(jsonPath("$.train.tripCounts.MISSING").value(1))
+      .andExpect(jsonPath("$.train.gaps[0].window.to").value("12:01:00"))
+      .andExpect(jsonPath("$.train.gaps[0].expectedSeconds").value(1200))
+      .andExpect(jsonPath("$.train.trips[0].scheduled").value("12:00:00"))
+      .andExpect(jsonPath("$.train.trips[0].delaySeconds").isEmpty())
+      .andExpect(jsonPath("$.metro.medianDelaySeconds").isEmpty());
+  }
+
+  @Test
+  void anUnknownLegIsABadRequest() throws Exception {
+    mockMvc.perform(get("/api/admin/commute").param("leg", "NIGHT").with(admin()))
+      .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void anOrdinaryUserIsRefused() throws Exception {
+    mockMvc.perform(get("/api/admin/commute").param("leg", "MORNING").with(oauth2Login()))
+      .andExpect(status().isForbidden());
+  }
+}

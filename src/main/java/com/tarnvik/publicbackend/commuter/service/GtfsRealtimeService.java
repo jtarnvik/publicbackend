@@ -8,6 +8,7 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsRouteInfo;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsStopInfo;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripInfo;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdate;
+import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdates;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsVehiclePosition;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.GroupKey;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.LiveStop;
@@ -42,7 +43,6 @@ import java.util.stream.Collectors;
 @Service
 @Slf4j
 public class GtfsRealtimeService {
-  private static final String STATUS_OK = "OK";
   private static final String STATUS_NO_STATIC_DATA = "No static data";
   private static final String STATUS_NO_LIVE_TRIP = "No live trip for group";
   private static final String STATUS_FOCUS_WINDOW_NOT_FOUND = "Focus window not found in chain";
@@ -88,11 +88,11 @@ public class GtfsRealtimeService {
    * <p>
    * The two feeds are fetched and cached together rather than separately so that the two views of a vehicle
    * are never a cycle apart — a position from one moment corrected by a delay from another would be worse
-   * than either alone. {@code tripUpdatesByTripId} is empty, never null, when that feed failed: it is the
+   * than either alone. {@code tripUpdates} is marked unavailable, never null, when that feed failed: it is the
    * newer and less load-bearing of the two, and the geometry it replaces is still there to fall back to.
    */
   private record RealtimeSnapshot(Map<GtfsRouteInfo, List<GtfsVehiclePosition>> vehiclesByRoute,
-                                  Map<String, GtfsTripUpdate> tripUpdatesByTripId) {}
+                                  GtfsTripUpdates tripUpdates, Instant fetchedAt) {}
 
   /**
    * The live picture of one route group: every vehicle currently running on it, placed on its route.
@@ -147,9 +147,15 @@ public class GtfsRealtimeService {
         // Trace: one line per client poll, so more frequent than the poll cycle lines above.
         log.trace("Route data for {}: {} vehicles on the full {} stop chain",
           groupKey, located.size(), fullTrip.getLiveStops().size());
-        return RouteData.builder().status(STATUS_OK).liveTrip(fullTrip).vehicles(located).build();
+        return RouteData.builder()
+          .status(RouteData.STATUS_OK)
+          .liveTrip(fullTrip)
+          .vehicles(located)
+          .tripUpdates(snapshot.tripUpdates())
+          .fetchedAt(snapshot.fetchedAt())
+          .build();
       }
-      return buildFocused(groupKey, fullTrip, located, range);
+      return buildFocused(groupKey, fullTrip, located, range, snapshot);
     } catch (Exception e) {
       log.warn("Route data for {}/{} failed: {}", transportMode, routeGroup, e.getMessage(), e);
       return RouteData.builder().status("Failure: " + e.getMessage()).vehicles(List.of()).build();
@@ -301,7 +307,7 @@ public class GtfsRealtimeService {
    * viewer nothing about when the next one arrives.
    */
   private RouteData buildFocused(GroupKey groupKey, LiveTrip fullTrip, List<LiveVehicle> located,
-                                 FocusRange range) {
+                                 FocusRange range, RealtimeSnapshot snapshot) {
     List<LiveStop> fullStops = fullTrip.getLiveStops();
     LiveTrip croppedTrip = new LiveTrip(
       fullTrip.getDirection(),
@@ -343,10 +349,12 @@ public class GtfsRealtimeService {
       groupKey, range.startIdx(), range.endIdx(), fullStops.size(), inside.size(),
       approachingAtStart, approachingAtEnd);
     return RouteData.builder()
-      .status(STATUS_OK)
+      .status(RouteData.STATUS_OK)
       .liveTrip(croppedTrip)
       .vehicles(inside)
       .focus(focus)
+      .tripUpdates(snapshot.tripUpdates())
+      .fetchedAt(snapshot.fetchedAt())
       .build();
   }
 
@@ -396,7 +404,7 @@ public class GtfsRealtimeService {
       .build();
     // Predicted against the full chain for the same reason the geometry is: what the caller asked to see
     // must not change where anything is, only how much of it is sent.
-    GtfsTripUpdate tripUpdate = snapshot.tripUpdatesByTripId().get(vp.getTripId());
+    GtfsTripUpdate tripUpdate = snapshot.tripUpdates().measuredByTripId().get(vp.getTripId());
     VehiclePrediction prediction = GtfsPredictionUtil.predict(liveTrip, vehicle, observedAt, tripUpdate);
     return Optional.of(vehicle.toBuilder()
       .delay(prediction.delay())
@@ -576,35 +584,35 @@ public class GtfsRealtimeService {
         // and anchoring the rest would keep a thousand entries nothing ever predicts against.
         positionAnchors.update(monitored);
 
-        Map<String, GtfsTripUpdate> tripUpdates = fetchTripUpdates();
+        GtfsTripUpdates tripUpdates = fetchTripUpdates();
 
         // Trace: one line per poll cycle. Kept because it is the only place the fetch/join split is
         // measured — raise it to info when the timings need looking at again.
         log.trace("GTFS-RT direct — {} vehicles in feed, {} on monitored lines, {} routes, {} anchored, "
             + "{} trips with a measured delay; fetch={}ms, join={}ms, total={}ms",
           gtfsVehiclePositions.size(), monitored.size(), vpByRoute.size(), positionAnchors.size(),
-          tripUpdates.size(), fetchMs, joinMs, fetchMs + joinMs);
-        return Optional.of(new RealtimeSnapshot(vpByRoute, tripUpdates));
+          tripUpdates.measuredByTripId().size(), fetchMs, joinMs, fetchMs + joinMs);
+        return Optional.of(new RealtimeSnapshot(vpByRoute, tripUpdates, Instant.now()));
       } catch (Exception e) {
         throw new RuntimeException(e);
       }
     }
 
     /**
-     * The measured delays for this cycle, or an empty map if that feed failed.
+     * The measured delays and cancellations for this cycle, marked unavailable if that feed failed.
      * <p>
      * Deliberately softer than the positions fetch, which takes the whole cycle down with it: without
      * positions there is nothing to draw, whereas without trip updates every vehicle simply falls back to
      * the geometric delay that was the only source until this feed was adopted. Losing the better number
      * is not a reason to lose the view.
      */
-    private Map<String, GtfsTripUpdate> fetchTripUpdates() {
+    private GtfsTripUpdates fetchTripUpdates() {
       try {
         return samtrafikenProvider.fetchTripUpdates();
       } catch (Exception e) {
         log.warn("GTFS-RT trip updates failed — falling back to geometric delays this cycle: {}",
           e.getMessage());
-        return Map.of();
+        return GtfsTripUpdates.unavailable();
       }
     }
   }

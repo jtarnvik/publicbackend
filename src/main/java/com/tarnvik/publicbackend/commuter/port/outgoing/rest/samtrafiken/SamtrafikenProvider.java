@@ -2,11 +2,13 @@ package com.tarnvik.publicbackend.commuter.port.outgoing.rest.samtrafiken;
 
 import com.google.transit.realtime.GtfsRealtime.FeedEntity;
 import com.google.transit.realtime.GtfsRealtime.FeedMessage;
+import com.google.transit.realtime.GtfsRealtime.TripDescriptor.ScheduleRelationship;
 import com.google.transit.realtime.GtfsRealtime.TripUpdate;
 import com.google.transit.realtime.GtfsRealtime.TripUpdate.StopTimeUpdate;
 import com.google.transit.realtime.GtfsRealtime.VehiclePosition;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdate;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdate.StopDelay;
+import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripUpdates;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsVehiclePosition;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,8 +23,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 @Component
@@ -82,18 +86,21 @@ public class SamtrafikenProvider {
   }
 
   /**
-   * How late every reporting vehicle was at the platforms it has already passed, keyed by trip id.
+   * How late every reporting vehicle was at the platforms it has already passed, and which trips are
+   * cancelled.
    * <p>
    * A second file on the same key and the same quota as the positions feed, and a separate URL because
    * {@code samtrafiken.gtfs-realtime-url} names {@code VehiclePositions.pb} specifically.
    * <p>
    * Trips whose rows carry no delay at all are dropped rather than kept empty — a vehicle that has only
    * just left its origin has nothing to say yet, and an empty entry would look like a measured zero to
-   * anyone who forgot to check. Roughly one trip in ten is in that state at any moment.
+   * anyone who forgot to check. Roughly one trip in ten is in that state at any moment. Cancelled trips are
+   * collected separately for the same reason: they normally carry no delay and would vanish here.
    */
-  public Map<String, GtfsTripUpdate> fetchTripUpdates() throws IOException {
+  public GtfsTripUpdates fetchTripUpdates() throws IOException {
     FeedMessage feed = fetchFeed(tripUpdatesUrl);
     Map<String, GtfsTripUpdate> updates = new HashMap<>();
+    Set<String> cancelledTripIds = new HashSet<>();
     for (FeedEntity entity : feed.getEntityList()) {
       if (!entity.hasTripUpdate()) {
         continue;
@@ -103,15 +110,18 @@ public class SamtrafikenProvider {
       if (tripId.isEmpty()) {
         continue;
       }
+      if (tripUpdate.getTrip().getScheduleRelationship() == ScheduleRelationship.CANCELED) {
+        cancelledTripIds.add(tripId);
+      }
       List<StopDelay> stopDelays = toStopDelays(tripUpdate);
       if (!stopDelays.isEmpty()) {
         updates.put(tripId, new GtfsTripUpdate(tripId, stopDelays));
       }
     }
     // Trace: one line per poll cycle, matching the positions line above.
-    log.trace("GTFS-RT trip updates: {} total entities, {} trips with a measured delay",
-      feed.getEntityCount(), updates.size());
-    return updates;
+    log.trace("GTFS-RT trip updates: {} total entities, {} trips with a measured delay, {} cancelled",
+      feed.getEntityCount(), updates.size(), cancelledTripIds.size());
+    return new GtfsTripUpdates(updates, cancelledTripIds, true);
   }
 
   /**

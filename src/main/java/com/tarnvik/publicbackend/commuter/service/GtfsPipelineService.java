@@ -44,7 +44,7 @@ public class GtfsPipelineService {
   private void verifyRealtimeFeed() {
     verifyFeed("VehiclePositions", () -> samtrafikenProvider.fetchVehiclePositions().size() + " positions",
       "live traffic will not work until this is resolved");
-    verifyFeed("TripUpdates", () -> samtrafikenProvider.fetchTripUpdates().size() + " measured trips",
+    verifyFeed("TripUpdates", () -> samtrafikenProvider.fetchTripUpdates().measuredByTripId().size() + " measured trips",
       "delays will fall back to the geometric estimate");
   }
 
