@@ -53,6 +53,7 @@ class CommuteEndpointTest {
     CommuteAssessment train = CommuteAssessment.builder()
       .verdict(CommuteVerdict.YELLOW)
       .reasons(List.of("because"))
+      .travelWindow(new CommuteWindow(NOON, NOON.plusSeconds(120)))
       .tripCounts(Map.of(CommuteTripStatus.MISSING, 1L))
       .gaps(List.of(new CommuteGap(new CommuteWindow(NOON, NOON.plusSeconds(60)), Duration.ofMinutes(10),
         Duration.ofMinutes(20))))
@@ -68,6 +69,7 @@ class CommuteEndpointTest {
       .andExpect(jsonPath("$.verdict").value("YELLOW"))
       .andExpect(jsonPath("$.createdAt").value("12:00:00"))
       .andExpect(jsonPath("$.bus").isEmpty())
+      .andExpect(jsonPath("$.train.travelWindow.to").value("12:02:00"))
       .andExpect(jsonPath("$.train.tripCounts.MISSING").value(1))
       .andExpect(jsonPath("$.train.gaps[0].window.to").value("12:01:00"))
       .andExpect(jsonPath("$.train.gaps[0].expectedSeconds").value(1200))

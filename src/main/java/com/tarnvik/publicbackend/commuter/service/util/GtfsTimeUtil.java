@@ -5,6 +5,7 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsStopTimeInfo;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -75,6 +76,11 @@ public class GtfsTimeUtil {
   /** The calendar date in Stockholm at the given moment. */
   public static LocalDate toLocalDate(Instant instant) {
     return LocalDate.ofInstant(instant, ZONE);
+  }
+
+  /** The wall clock time in Stockholm at the given moment. */
+  public static LocalTime toLocalTime(Instant instant) {
+    return LocalTime.ofInstant(instant, ZONE);
   }
 
   /** The instant a scheduled time falls on, given the service day the trip belongs to. */

@@ -22,6 +22,8 @@ import java.util.stream.Collectors;
  * platform whenever one comes, so lateness is irrelevant and only the wait between trains counts: a line where
  * every train is ten minutes late is running perfectly well. The bus is a particular departure, so there
  * punctuality is the question.
+ * <p>
+ * The reasons are in Swedish because the traveller reads them, see {@link CommuteMessageUtil}.
  */
 public class CommuteRules {
   /** How much longer than the timetable's own longest wait the longest wait may be. */
@@ -37,36 +39,35 @@ public class CommuteRules {
   private CommuteRules() {}
 
   /**
-   * @param trips   every train within {@code span}, in timetable order
-   * @param windows the times at the stop to judge
-   * @param span    wider than the windows on both sides, so that late trains shifting into a window, and trains
-   *                shifting out of it, are both accounted for
+   * @param trips  every train within {@code span}, in timetable order
+   * @param recent the last half hour at the stop, which shows how the traffic is flowing
+   * @param travel when the traveller boards
+   * @param span   wider than both windows on both sides, so that late trains shifting into a window, and trains
+   *               shifting out of it, are both accounted for
    */
-  public static CommuteAssessment assessTrains(List<CommuteTrip> trips, List<CommuteWindow> windows,
-                                               CommuteWindow span) {
+  public static CommuteAssessment assessTrains(List<CommuteTrip> trips, CommuteWindow recent,
+                                               CommuteWindow travel, CommuteWindow span) {
     if (trips.isEmpty()) {
-      return CommuteAssessment.unknown("No trains in the timetable");
+      return CommuteAssessment.unknown("inga tåg i tidtabellen");
     }
     List<Instant> timetabled = trips.stream().map(CommuteTrip::getScheduled).toList();
     List<Instant> expected = expectedDepartures(trips);
-    List<CommuteGap> gaps = windows.stream()
-      .map(window -> new CommuteGap(window, longestGap(timetabled, window, span), longestGap(expected, window, span)))
-      .toList();
+    CommuteGap recentGap =
+      new CommuteGap(recent, longestGap(timetabled, recent, span), longestGap(expected, recent, span));
+    CommuteGap travelGap =
+      new CommuteGap(travel, longestGap(timetabled, travel, span), longestGap(expected, travel, span));
 
     List<String> reasons = new ArrayList<>();
-    CommuteVerdict verdict = CommuteVerdict.GREEN;
-    for (CommuteGap gap : gaps) {
-      verdict = CommuteVerdict.worst(verdict, assessGap(gap.excess()));
-      reasons.add("Longest gap %d min, timetable %d min".formatted(
-        gap.expected().toMinutes(), gap.timetabled().toMinutes()));
-    }
+    reasons.add(describeGap(travelGap, "när du åker"));
+    reasons.add(describeGap(recentGap, "senaste halvtimmen"));
+    CommuteVerdict verdict = CommuteVerdict.worst(assessGap(recentGap.excess()), assessGap(travelGap.excess()));
     long observed = observed(trips).size();
     long missing = count(trips, CommuteTripStatus.MISSING);
     if (missing >= MIN_MISSING_FOR_RED && missing > observed) {
       verdict = CommuteVerdict.RED;
-      reasons.add("%d of %d started trains are missing".formatted(missing, missing + observed));
+      reasons.add("%d av %d startade tåg saknas".formatted(missing, missing + observed));
     }
-    return assessment(trips, verdict, reasons).gaps(gaps).build();
+    return assessment(trips, verdict, reasons).gaps(List.of(recentGap, travelGap)).build();
   }
 
   /**
@@ -75,13 +76,15 @@ public class CommuteRules {
    */
   public static CommuteAssessment assessBuses(List<CommuteTrip> trips, CommuteWindow travelWindow) {
     if (trips.isEmpty()) {
-      return CommuteAssessment.unknown("No buses in the timetable");
+      return CommuteAssessment.unknown("inga bussar i tidtabellen");
     }
     List<CommuteTrip> observed = observed(trips);
     long absent = count(trips, CommuteTripStatus.MISSING) + count(trips, CommuteTripStatus.CANCELLED);
     long due = observed.size() + absent;
     List<String> reasons = new ArrayList<>();
-    reasons.add("%d of %d buses running".formatted(observed.size(), due));
+    if (due > 0) {
+      reasons.add("%d av %d bussar kör".formatted(observed.size(), due));
+    }
 
     CommuteVerdict verdict = CommuteVerdict.GREEN;
     if (observed.isEmpty() && absent >= MIN_MISSING_FOR_RED) {
@@ -97,18 +100,25 @@ public class CommuteRules {
       .count();
     if (cancelledWhenTravelling > 0) {
       verdict = CommuteVerdict.worst(verdict, CommuteVerdict.YELLOW);
-      reasons.add("%d cancelled around the time of travel".formatted(cancelledWhenTravelling));
+      reasons.add(cancelledWhenTravelling == 1
+        ? "1 buss inställd när du åker"
+        : "%d bussar inställda när du åker".formatted(cancelledWhenTravelling));
     }
 
     List<Duration> delays = observed.stream().map(CommuteTrip::getDelay).filter(delay -> delay != null).toList();
     long punctual = delays.stream().filter(delay -> delay.compareTo(BUS_LATE) < 0).count();
     if (!delays.isEmpty()) {
-      reasons.add("%d of %d less than %d min late".formatted(punctual, delays.size(), BUS_LATE.toMinutes()));
+      reasons.add("%d av %d mindre än %d min sena".formatted(punctual, delays.size(), BUS_LATE.toMinutes()));
       if (!isMost(punctual, delays.size())) {
         verdict = CommuteVerdict.worst(verdict, CommuteVerdict.YELLOW);
       }
     }
     return assessment(trips, verdict, reasons).build();
+  }
+
+  private static String describeGap(CommuteGap gap, String when) {
+    return "längsta lucka %s %d min (tidtabell %d)".formatted(
+      when, gap.expected().toMinutes(), gap.timetabled().toMinutes());
   }
 
   private static CommuteVerdict assessGap(Duration excess) {
@@ -126,12 +136,12 @@ public class CommuteRules {
     long measured = observed.size() - unknownDelays;
     long notStarted = count(trips, CommuteTripStatus.NOT_STARTED);
     if (notStarted > 0) {
-      reasons.add("%d not started, assumed to follow the timetable".formatted(notStarted));
+      reasons.add("%d har inte startat än och antas följa tidtabellen".formatted(notStarted));
     }
     CommuteVerdict supported = verdict;
     if (verdict == CommuteVerdict.GREEN && !isMost(measured, observed.size())) {
       supported = CommuteVerdict.UNKNOWN;
-      reasons.add(observed.isEmpty() ? "No running vehicle to judge by" : "Too few measured delays to judge by");
+      reasons.add(observed.isEmpty() ? "inget fordon i trafik att bedöma efter" : "för få uppmätta förseningar att bedöma efter");
     }
     Map<CommuteTripStatus, Long> tripCounts = trips.stream()
       .collect(Collectors.groupingBy(CommuteTrip::getStatus, TreeMap::new, Collectors.counting()));

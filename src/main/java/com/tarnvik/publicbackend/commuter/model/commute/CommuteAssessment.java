@@ -8,10 +8,15 @@ import java.util.Map;
 
 /** The verdict on one part of the trip, with every number it was based on. */
 @Value
-@Builder
+@Builder(toBuilder = true)
 public class CommuteAssessment {
   CommuteVerdict verdict;
+
+  /** In Swedish and written to be read by the traveller, since they go into the message as they are. */
   List<String> reasons;
+
+  /** When the traveller boards. */
+  CommuteWindow travelWindow;
 
   /** Trips per status. Statuses no trip has are left out. */
   @Builder.Default

@@ -58,7 +58,7 @@ class CommuteRulesTest {
   }
 
   private static CommuteAssessment assessTrains(List<CommuteTrip> trips) {
-    return CommuteRules.assessTrains(trips, List.of(WINDOW), SPAN);
+    return CommuteRules.assessTrains(trips, WINDOW, WINDOW, SPAN);
   }
 
   @Test
@@ -135,6 +135,19 @@ class CommuteRulesTest {
   }
 
   @Test
+  void theReasonsSayWhichPeriodAGapIsAbout() {
+    List<CommuteTrip> trips = trains(10, 0);
+    replace(trips, withoutDelay(80, CommuteTripStatus.CANCELLED));
+
+    CommuteAssessment assessment = CommuteRules.assessTrains(trips, window(20, 50), window(75, 100), SPAN);
+
+    assertThat(assessment.getVerdict()).isEqualTo(CommuteVerdict.YELLOW);
+    assertThat(assessment.getReasons()).containsExactly(
+      "längsta lucka när du åker 20 min (tidtabell 10)",
+      "längsta lucka senaste halvtimmen 10 min (tidtabell 10)");
+  }
+
+  @Test
   void mostStartedTrainsMissingIsRed() {
     List<CommuteTrip> trips = List.of(
       withoutDelay(10, CommuteTripStatus.MISSING),
@@ -204,7 +217,11 @@ class CommuteRulesTest {
     List<CommuteTrip> trips = List.of(running(10, 0), running(20, 0), running(30, 0),
       withoutDelay(60, CommuteTripStatus.CANCELLED));
 
-    assertThat(CommuteRules.assessBuses(trips, WINDOW).getVerdict()).isEqualTo(CommuteVerdict.YELLOW);
+    CommuteAssessment assessment = CommuteRules.assessBuses(trips, WINDOW);
+
+    assertThat(assessment.getVerdict()).isEqualTo(CommuteVerdict.YELLOW);
+    assertThat(assessment.getReasons()).containsExactly(
+      "3 av 4 bussar kör", "1 buss inställd när du åker", "3 av 3 mindre än 5 min sena");
   }
 
   @Test

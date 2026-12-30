@@ -132,7 +132,10 @@ class CommuteServiceTest {
   @Test
   void aFailedOldOrEmptyFeedIsUnknown() {
     given(TransportMode.TRAIN, 1, RouteData.builder().status("Failure: timeout").vehicles(List.of()).build());
-    assertThat(service.createReport(CommuteLeg.MORNING, NOW).getVerdict()).isEqualTo(CommuteVerdict.UNKNOWN);
+    CommuteReport failed = service.createReport(CommuteLeg.MORNING, NOW);
+    assertThat(failed.getVerdict()).isEqualTo(CommuteVerdict.UNKNOWN);
+    assertThat(failed.getTrain().getReasons()).containsExactly("ingen livedata");
+    assertThat(failed.getTrain().getTravelWindow().from()).isEqualTo(Instant.parse("2026-09-01T06:00:00Z"));
 
     given(TransportMode.TRAIN, 1, data(punctual(trains), NOW.minus(Duration.ofMinutes(3))));
     assertThat(service.createReport(CommuteLeg.MORNING, NOW).getVerdict()).isEqualTo(CommuteVerdict.UNKNOWN);

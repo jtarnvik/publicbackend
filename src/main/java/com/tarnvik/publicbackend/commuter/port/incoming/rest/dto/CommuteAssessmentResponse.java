@@ -11,6 +11,8 @@ import java.util.Map;
 public class CommuteAssessmentResponse {
   String verdict;
   List<String> reasons;
+  /** The configured boarding times. */
+  CommuteWindowResponse travelWindow;
   Map<String, Long> tripCounts;
   long unknownDelays;
   List<CommuteGapResponse> gaps;

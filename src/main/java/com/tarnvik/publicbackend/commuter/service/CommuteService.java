@@ -19,6 +19,7 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.util.GtfsUtil;
 import com.tarnvik.publicbackend.commuter.service.util.CommuteRules;
 import com.tarnvik.publicbackend.commuter.service.util.CommuteTripUtil;
 import com.tarnvik.publicbackend.commuter.service.util.GtfsTimeUtil;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +38,7 @@ import java.util.stream.Stream;
  * the report is made before the vehicles to be travelled with have set out.
  */
 @Service
+@Slf4j
 public class CommuteService {
   private static final GroupKey TRAINS = new GroupKey(TransportMode.TRAIN, 1);
   private static final GroupKey BUSES = new GroupKey(TransportMode.BUS, 2);
@@ -50,6 +52,7 @@ public class CommuteService {
   private static final String METRO_BROMMAPLAN = "9021001001231000";
   private static final String METRO_ODENPLAN = "9021001001131000";
 
+  /** The message calls this "senaste halvtimmen", see {@link CommuteRules#assessTrains}. */
   static final Duration RECENT = Duration.ofMinutes(30);
 
   /** How far outside the judged windows to look for trips. See {@link CommuteRules#assessTrains}. */
@@ -136,18 +139,24 @@ public class CommuteService {
 
   private CommuteAssessment assess(Ride ride, RouteData data, boolean feedEmpty, BoardingTimes boardingTimes,
                                    Instant now) {
+    CommuteWindow travel = boardingTimes.on(GtfsTimeUtil.toLocalDate(now));
+    return assess(ride, data, feedEmpty, travel, now).toBuilder().travelWindow(travel).build();
+  }
+
+  private CommuteAssessment assess(Ride ride, RouteData data, boolean feedEmpty, CommuteWindow travel, Instant now) {
     if (!data.isOk()) {
-      return CommuteAssessment.unknown("No live data: " + data.getStatus());
+      // The status can hold an exception message, which has no place in a push.
+      log.warn("Commute report without live data for {}: {}", ride.groupKey(), data.getStatus());
+      return CommuteAssessment.unknown("ingen livedata");
     }
     if (data.getFetchedAt() == null || data.getFetchedAt().isBefore(now.minus(MAX_DATA_AGE))) {
-      return CommuteAssessment.unknown("The live data is too old");
+      return CommuteAssessment.unknown("livedatan är för gammal");
     }
     if (feedEmpty) {
-      return CommuteAssessment.unknown("The live feed has no vehicles on any line");
+      return CommuteAssessment.unknown("livedatan saknar fordon på alla linjer");
     }
     LocalDate today = GtfsTimeUtil.toLocalDate(now);
     CommuteWindow recent = new CommuteWindow(now.minus(RECENT), now);
-    CommuteWindow travel = boardingTimes.on(today);
     CommuteWindow span = span(recent, travel);
     List<ScheduledCall> calls = gtfsAccessService.getDataset().findScheduledCalls(
       ride.groupKey(), ride.fromStationId(), ride.toStationId(), today, span.from(), span.to());
@@ -155,7 +164,7 @@ public class CommuteService {
     if (ride.groupKey().transportMode() == TransportMode.BUS) {
       return CommuteRules.assessBuses(trips, travel);
     }
-    return CommuteRules.assessTrains(trips, List.of(recent, travel), span);
+    return CommuteRules.assessTrains(trips, recent, travel, span);
   }
 
   /** Both windows and everything between them, with the margin outside. */
