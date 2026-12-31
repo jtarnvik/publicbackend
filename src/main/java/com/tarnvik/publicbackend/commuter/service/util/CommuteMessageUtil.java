@@ -48,8 +48,17 @@ public class CommuteMessageUtil {
     return new CommuteMessage(title(report), String.join("\n", lines));
   }
 
+  /** For when there is no report to describe. */
+  public static CommuteMessage failureMessage(CommuteLeg leg) {
+    return new CommuteMessage("⚠️ %s: ingen rapport".formatted(name(leg)), "Rapporten kunde inte skapas.");
+  }
+
+  private static String name(CommuteLeg leg) {
+    return leg == CommuteLeg.MORNING ? "Till jobbet" : "Hem";
+  }
+
   private static String title(CommuteReport report) {
-    String leg = report.getLeg() == CommuteLeg.MORNING ? "Till jobbet" : "Hem";
+    String leg = name(report.getLeg());
     return switch (report.getVerdict()) {
       case GREEN -> "🟢 %s: ser bra ut".formatted(leg);
       case UNKNOWN -> "⚪ %s: går inte att bedöma".formatted(leg);
