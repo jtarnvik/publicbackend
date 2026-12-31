@@ -5,6 +5,8 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTripStatus;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
+import com.tarnvik.publicbackend.commuter.model.commute.WeatherHour;
 import com.tarnvik.publicbackend.commuter.model.domain.entity.TransportMode;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsRouteInfo;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsTripInfo;
@@ -13,6 +15,7 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.DelaySource;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.LiveVehicle;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.RouteData;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.StopPrediction;
+import com.tarnvik.publicbackend.commuter.port.outgoing.rest.smhi.SmhiProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -31,6 +34,7 @@ import static com.tarnvik.publicbackend.commuter.CommuteFixtures.trip;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -50,12 +54,13 @@ class CommuteServiceTest {
 
   private final GtfsAccessService gtfsAccessService = mock(GtfsAccessService.class);
   private final GtfsRealtimeService gtfsRealtimeService = mock(GtfsRealtimeService.class);
+  private final SmhiProvider smhiProvider = mock(SmhiProvider.class);
   private final CommuteService service = service("08:00-08:30");
   private final List<GtfsTripInfo> trains = timetable("train", TRAIN, TRAIN_FROM, TRAIN_TO);
   private final List<GtfsTripInfo> buses = timetable("bus", BUS, BUS_FROM, BUS_TO);
 
   private CommuteService service(String window) {
-    return new CommuteService(gtfsAccessService, gtfsRealtimeService, window, window, window);
+    return new CommuteService(gtfsAccessService, gtfsRealtimeService, smhiProvider, window, window, window, window);
   }
 
   private static List<GtfsTripInfo> timetable(String prefix, GtfsRouteInfo route, String from, String to) {
@@ -162,6 +167,24 @@ class CommuteServiceTest {
     assertThat(report.getMetro().vehicles()).isEqualTo(2);
     assertThat(report.getMetro().measured()).isEqualTo(1);
     assertThat(report.getMetro().medianDelay()).isEqualTo(Duration.ofSeconds(40));
+  }
+
+  @Test
+  void theWeatherIsOnlyForTheWalkHomeAndDoesNotAffectTheVerdict() {
+    CommuteReport morning = service.createReport(CommuteLeg.MORNING, NOW);
+    assertThat(morning.getWeather()).isNull();
+    verifyNoInteractions(smhiProvider);
+
+    when(smhiProvider.fetchForecast()).thenReturn(List.of());
+    CommuteReport withoutForecast = service.createReport(CommuteLeg.AFTERNOON, NOW);
+    assertThat(withoutForecast.getWeather()).isNull();
+
+    CommuteWindow walk = new CommuteWindow(Instant.parse("2026-09-01T06:00:00Z"), Instant.parse("2026-09-01T06:30:00Z"));
+    when(smhiProvider.fetchForecast()).thenReturn(List.of(WeatherHour.builder().window(walk).precipitation(30.0).build()));
+    CommuteReport withForecast = service.createReport(CommuteLeg.AFTERNOON, NOW);
+    assertThat(withForecast.getWeather().getWindow()).isEqualTo(walk);
+    assertThat(withForecast.getWeather().getPrecipitation()).isEqualTo(30);
+    assertThat(withForecast.getVerdict()).isEqualTo(withoutForecast.getVerdict());
   }
 
   @Test

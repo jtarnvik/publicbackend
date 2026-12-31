@@ -6,6 +6,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.model.domain.entity.TransportMode;
 import com.tarnvik.publicbackend.commuter.model.gtfs.GtfsStopInfo;
@@ -16,8 +17,10 @@ import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.GroupKey;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.LiveVehicle;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.RouteData;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.util.GtfsUtil;
+import com.tarnvik.publicbackend.commuter.port.outgoing.rest.smhi.SmhiProvider;
 import com.tarnvik.publicbackend.commuter.service.util.CommuteRules;
 import com.tarnvik.publicbackend.commuter.service.util.CommuteTripUtil;
+import com.tarnvik.publicbackend.commuter.service.util.CommuteWeatherUtil;
 import com.tarnvik.publicbackend.commuter.service.util.GtfsTimeUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -64,14 +67,14 @@ public class CommuteService {
   /** One ride, between two parent stations. */
   private record Ride(GroupKey groupKey, String fromStationId, String toStationId) {}
 
-  /** The times of day a vehicle might be boarded. */
-  private record BoardingTimes(LocalTime from, LocalTime to) {
-    static BoardingTimes parse(String text) {
+  /** A stretch of the day, the same every day: when a vehicle might be boarded, or when the walk takes place. */
+  private record TimesOfDay(LocalTime from, LocalTime to) {
+    static TimesOfDay parse(String text) {
       String[] parts = text.split("-");
       if (parts.length != 2) {
         throw new IllegalArgumentException("Not a HH:mm-HH:mm window: " + text);
       }
-      BoardingTimes times = new BoardingTimes(LocalTime.parse(parts[0].trim()), LocalTime.parse(parts[1].trim()));
+      TimesOfDay times = new TimesOfDay(LocalTime.parse(parts[0].trim()), LocalTime.parse(parts[1].trim()));
       if (!times.from().isBefore(times.to())) {
         throw new IllegalArgumentException("Window ends before it starts: " + text);
       }
@@ -85,19 +88,25 @@ public class CommuteService {
 
   private final GtfsAccessService gtfsAccessService;
   private final GtfsRealtimeService gtfsRealtimeService;
-  private final BoardingTimes morningBus;
-  private final BoardingTimes morningTrain;
-  private final BoardingTimes afternoonTrain;
+  private final SmhiProvider smhiProvider;
+  private final TimesOfDay morningBus;
+  private final TimesOfDay morningTrain;
+  private final TimesOfDay afternoonTrain;
+  private final TimesOfDay walk;
 
   public CommuteService(GtfsAccessService gtfsAccessService, GtfsRealtimeService gtfsRealtimeService,
+                        SmhiProvider smhiProvider,
                         @Value("${app.commute.morning-bus-window}") String morningBusWindow,
                         @Value("${app.commute.morning-train-window}") String morningTrainWindow,
-                        @Value("${app.commute.afternoon-train-window}") String afternoonTrainWindow) {
+                        @Value("${app.commute.afternoon-train-window}") String afternoonTrainWindow,
+                        @Value("${app.commute.walk-window}") String walkWindow) {
     this.gtfsAccessService = gtfsAccessService;
     this.gtfsRealtimeService = gtfsRealtimeService;
-    this.morningBus = BoardingTimes.parse(morningBusWindow);
-    this.morningTrain = BoardingTimes.parse(morningTrainWindow);
-    this.afternoonTrain = BoardingTimes.parse(afternoonTrainWindow);
+    this.smhiProvider = smhiProvider;
+    this.morningBus = TimesOfDay.parse(morningBusWindow);
+    this.morningTrain = TimesOfDay.parse(morningTrainWindow);
+    this.afternoonTrain = TimesOfDay.parse(afternoonTrainWindow);
+    this.walk = TimesOfDay.parse(walkWindow);
   }
 
   public CommuteReport createReport(CommuteLeg leg) {
@@ -114,6 +123,7 @@ public class CommuteService {
     CommuteAssessment bus = null;
     CommuteAssessment train;
     CommuteMetro metro;
+    CommuteWeather weather = null;
     if (leg == CommuteLeg.MORNING) {
       bus = assess(new Ride(BUSES, BUS_SKOGSLOPARVAGEN, BUS_SPANGA), buses, feedEmpty, morningBus, now);
       train = assess(new Ride(TRAINS, TRAIN_SPANGA, TRAIN_ODENPLAN), trains, feedEmpty, morningTrain, now);
@@ -121,6 +131,7 @@ public class CommuteService {
     } else {
       train = assess(new Ride(TRAINS, TRAIN_ODENPLAN, TRAIN_SUNDBYBERG), trains, feedEmpty, afternoonTrain, now);
       metro = summarise(metros, METRO_ODENPLAN, METRO_BROMMAPLAN);
+      weather = CommuteWeatherUtil.summarise(smhiProvider.fetchForecast(), walk.on(GtfsTimeUtil.toLocalDate(now)));
     }
     return CommuteReport.builder()
       .leg(leg)
@@ -129,6 +140,7 @@ public class CommuteService {
       .bus(bus)
       .train(train)
       .metro(metro)
+      .weather(weather)
       .cancellationsKnown(trains.getTripUpdates().available())
       .build();
   }
@@ -137,7 +149,7 @@ public class CommuteService {
     return gtfsRealtimeService.getRouteData(groupKey.transportMode(), groupKey.routeGroup(), false);
   }
 
-  private CommuteAssessment assess(Ride ride, RouteData data, boolean feedEmpty, BoardingTimes boardingTimes,
+  private CommuteAssessment assess(Ride ride, RouteData data, boolean feedEmpty, TimesOfDay boardingTimes,
                                    Instant now) {
     CommuteWindow travel = boardingTimes.on(GtfsTimeUtil.toLocalDate(now));
     return assess(ride, data, feedEmpty, travel, now).toBuilder().travelWindow(travel).build();

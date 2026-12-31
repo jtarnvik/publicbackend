@@ -8,6 +8,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTripStatus;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.claude.ClaudeProvider;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
@@ -62,7 +63,9 @@ class CommuteEndpointTest {
       .build();
     when(commuteService.createReport(CommuteLeg.AFTERNOON)).thenReturn(CommuteReport.builder()
       .leg(CommuteLeg.AFTERNOON).createdAt(NOON).verdict(CommuteVerdict.YELLOW).train(train)
-      .metro(new CommuteMetro(3, 0, null)).cancellationsKnown(true).build());
+      .metro(new CommuteMetro(3, 0, null))
+      .weather(CommuteWeather.builder().window(new CommuteWindow(NOON, NOON.plusSeconds(60))).maxWind(4.5).build())
+      .cancellationsKnown(true).build());
 
     mockMvc.perform(get("/api/admin/commute").param("leg", "AFTERNOON").with(admin()))
       .andExpect(status().isOk())
@@ -75,7 +78,10 @@ class CommuteEndpointTest {
       .andExpect(jsonPath("$.train.gaps[0].expectedSeconds").value(1200))
       .andExpect(jsonPath("$.train.trips[0].scheduled").value("12:00:00"))
       .andExpect(jsonPath("$.train.trips[0].delaySeconds").isEmpty())
-      .andExpect(jsonPath("$.metro.medianDelaySeconds").isEmpty());
+      .andExpect(jsonPath("$.metro.medianDelaySeconds").isEmpty())
+      .andExpect(jsonPath("$.weather.window.to").value("12:01:00"))
+      .andExpect(jsonPath("$.weather.maxWind").value(4.5))
+      .andExpect(jsonPath("$.weather.precipitation").isEmpty());
   }
 
   @Test

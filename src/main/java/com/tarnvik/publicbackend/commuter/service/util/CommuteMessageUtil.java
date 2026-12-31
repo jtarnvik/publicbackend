@@ -6,12 +6,14 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Turns a report into the message that is sent.
@@ -20,6 +22,11 @@ import java.util.List;
  * forgotten variable would otherwise give confident answers about the wrong time of day.
  */
 public class CommuteMessageUtil {
+  private static final Locale SWEDISH = Locale.of("sv", "SE");
+
+  /** Less than this is written as 0,0 mm, so it is called dry instead. */
+  private static final double LEAST_PRECIPITATION = 0.05;
+
   private CommuteMessageUtil() {}
 
   public static CommuteMessage toMessage(CommuteReport report) {
@@ -34,6 +41,9 @@ public class CommuteMessageUtil {
     }
     if (!report.isCancellationsKnown()) {
       lines.add("Uppgifter om inställda avgångar saknas.");
+    }
+    if (report.getLeg() == CommuteLeg.AFTERNOON) {
+      lines.add(describe(report.getWeather()));
     }
     return new CommuteMessage(title(report), String.join("\n", lines));
   }
@@ -72,5 +82,48 @@ public class CommuteMessageUtil {
     long minutes = Math.max(0, metro.medianDelay().toMinutes());
     return "Tunnelbana: %d tåg i trafik, typisk försening %d min (%d uppmätta)".formatted(
       metro.vehicles(), minutes, metro.measured());
+  }
+
+  private static String describe(CommuteWeather weather) {
+    if (weather == null) {
+      return "Promenaden: väderprognos saknas";
+    }
+    return "Promenaden %s: %s, %s, %s".formatted(
+      describe(weather.getWindow()), temperature(weather), wind(weather), precipitation(weather));
+  }
+
+  private static String temperature(CommuteWeather weather) {
+    if (weather.getMinTemperature() == null) {
+      return "temperatur okänd";
+    }
+    long min = Math.round(weather.getMinTemperature());
+    long max = Math.round(weather.getMaxTemperature());
+    if (min == max) {
+      return "%d°".formatted(min);
+    }
+    // A dash next to a minus sign is hard to read.
+    return min < 0 ? "%d till %d°".formatted(min, max) : "%d-%d°".formatted(min, max);
+  }
+
+  private static String wind(CommuteWeather weather) {
+    if (weather.getMaxWind() == null) {
+      return "vind okänd";
+    }
+    String wind = "vind %d m/s".formatted(Math.round(weather.getMaxWind()));
+    return weather.getMaxGust() == null ? wind : wind + " (byar %d)".formatted(Math.round(weather.getMaxGust()));
+  }
+
+  private static String precipitation(CommuteWeather weather) {
+    if (weather.getPrecipitation() == null) {
+      return "nederbörd okänd";
+    }
+    long probability = weather.getPrecipitationProbability() == null ? 0 : Math.round(weather.getPrecipitationProbability());
+    if (weather.getPrecipitation() < LEAST_PRECIPITATION) {
+      return probability == 0 ? "uppehåll" : "uppehåll (%d %% risk för nederbörd)".formatted(probability);
+    }
+    // The amount is melted water, which for snow is far less than what ends up on the ground.
+    String format = weather.isSnow() ? "snö motsvarande %.1f mm regn" : "regn %.1f mm";
+    String amount = String.format(SWEDISH, format, weather.getPrecipitation());
+    return probability == 0 ? amount : amount + " (%d %%)".formatted(probability);
   }
 }

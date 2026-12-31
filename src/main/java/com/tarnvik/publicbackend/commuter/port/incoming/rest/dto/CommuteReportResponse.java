@@ -15,5 +15,7 @@ public class CommuteReportResponse {
   CommuteAssessmentResponse train;
   /** For information only, never part of the verdict. */
   CommuteMetroResponse metro;
+  /** For information only. Null in the morning, and when there is no forecast. */
+  CommuteWeatherResponse weather;
   boolean cancellationsKnown;
 }

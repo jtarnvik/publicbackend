@@ -21,6 +21,9 @@ public class CommuteReport {
 
   CommuteMetro metro;
 
+  /** For the walk home, for information only. Null in the morning, and when there is no forecast. */
+  CommuteWeather weather;
+
   /** False when the feed that carries cancellations was down, so a cancelled trip can look like a normal one. */
   boolean cancellationsKnown;
 }

@@ -5,12 +5,14 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteGap;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteAssessmentResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteGapResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteMetroResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteReportResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteTripResponse;
+import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteWeatherResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteWindowResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -37,4 +39,6 @@ public interface CommuteMapper {
 
   @Mapping(target = "medianDelaySeconds", source = "medianDelay", qualifiedBy = DurationSeconds.class)
   CommuteMetroResponse toResponse(CommuteMetro metro);
+
+  CommuteWeatherResponse toResponse(CommuteWeather weather);
 }

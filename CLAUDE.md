@@ -150,7 +150,7 @@ Sourced by `start-publicbackend.sh`, so these resolve the `${DB_URL}`-style plac
 | `ANTHROPIC_API_KEY` | API key for Claude AI deviation interpretation |
 | `PUSHOVER_API_TOKEN` | Pushover app token for error notifications |
 | `PUSHOVER_USER_KEY` | Pushover user key for error notifications |
-| `COMMUTE_MORNING_BUS_WINDOW`, `COMMUTE_MORNING_TRAIN_WINDOW`, `COMMUTE_AFTERNOON_TRAIN_WINDOW` | When each vehicle is boarded, `HH:mm-HH:mm`, for the commute report. Optional: without them placeholder times are used. The real times stay out of git |
+| `COMMUTE_MORNING_BUS_WINDOW`, `COMMUTE_MORNING_TRAIN_WINDOW`, `COMMUTE_AFTERNOON_TRAIN_WINDOW`, `COMMUTE_WALK_WINDOW` | When each vehicle is boarded, and when the walk home takes place, `HH:mm-HH:mm`, for the commute report. Optional: without them placeholder times are used. The real times stay out of git |
 | `JAVA_OPTS` | Heap and JVM flags, default `-Xmx2g` |
 
 **`FRONTEND_URL` and `ALLOWED_ORIGINS` must both name the deployed origin, and they fail differently.**
@@ -307,7 +307,7 @@ Config: `spring.session.jdbc.initialize-schema=never` — Liquibase creates the 
 | GET | `/api/admin/users` | Admin | List allowed users |
 | DELETE | `/api/admin/users/{id}` | Admin | Delete an allowed user |
 | GET | `/api/admin/statistics` | Admin | Usage statistics (`routesShared`, `aiInterpretationQueries`, `userCount`) |
-| GET | `/api/admin/commute` | Admin | Whether a commute looks like going smoothly. Param `leg`: `MORNING` or `AFTERNOON`. Returns `verdict` (`GREEN`, `YELLOW`, `RED`, or `UNKNOWN` when there is too little data) and everything behind it: `bus` (null in the afternoon) and `train` with reasons, gaps and every trip, `metro` for information only. Rules and limits are in `CommuteRules` |
+| GET | `/api/admin/commute` | Admin | Whether a commute looks like going smoothly. Param `leg`: `MORNING` or `AFTERNOON`. Returns `verdict` (`GREEN`, `YELLOW`, `RED`, or `UNKNOWN` when there is too little data) and everything behind it: `bus` (null in the afternoon) and `train` with reasons, gaps and every trip, `metro` and, in the afternoon, `weather` from SMHI for information only. Rules and limits are in `CommuteRules` |
 | GET | `/api/public/routes/{id}` | Public | Fetch a shared route by ID; returns `{ routeData }` (serialized Journey JSON) |
 
 ---
