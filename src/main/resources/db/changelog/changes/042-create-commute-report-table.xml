@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.0.xsd">
+
+    <!--
+      Every commute report that was made, sent or not. details is the whole report as JSON, so that new limits
+      can be tried on old days.
+
+      The character set is spelled out because message starts with an emoji, which MySQL refuses to store in a
+      table that inherited an older three-byte default from its schema.
+    -->
+    <changeSet id="042-1" author="jesper">
+        <createTable tableName="commute_report">
+            <column name="id" type="bigint">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="leg" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="kind" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="verdict" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="bus_verdict" type="varchar(20)"/>
+            <column name="train_verdict" type="varchar(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sent" type="boolean">
+                <constraints nullable="false"/>
+            </column>
+            <column name="message" type="CLOB">
+                <constraints nullable="false"/>
+            </column>
+            <column name="details" type="CLOB">
+                <constraints nullable="false"/>
+            </column>
+            <column name="create_date" type="datetime">
+                <constraints nullable="false"/>
+            </column>
+            <column name="latest_update" type="datetime"/>
+        </createTable>
+        <modifySql dbms="mysql">
+            <append value=" DEFAULT CHARACTER SET utf8mb4"/>
+        </modifySql>
+    </changeSet>
+
+    <changeSet id="042-2" author="jesper">
+        <insert tableName="id_gen">
+            <column name="id" valueNumeric="12"/>
+            <column name="gen_name" value="commute_report_gen"/>
+            <column name="gen_value" valueNumeric="10000"/>
+        </insert>
+    </changeSet>
+
+</databaseChangeLog>
