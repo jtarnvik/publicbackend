@@ -1,24 +1,43 @@
 package com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover;
 
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
 
 @Slf4j
 @Component
 public class PushoverProvider {
+  private static final String BASE_URL = "https://api.pushover.net";
+
+  /** For connecting and for the answer, each. Without it a hanging call would hold on to a scheduler thread. */
+  private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
   private final String apiToken;
   private final String userKey;
   private final RestClient restClient;
 
+  @Autowired
   public PushoverProvider(
       @Value("${app.pushover.api-token}") String apiToken,
       @Value("${app.pushover.user-key}") String userKey) {
+    this(apiToken, userKey, BASE_URL, TIMEOUT);
+  }
+
+  PushoverProvider(String apiToken, String userKey, String baseUrl, Duration timeout) {
     this.apiToken = apiToken;
     this.userKey = userKey;
-    this.restClient = RestClient.builder().baseUrl("https://api.pushover.net").build();
+    HttpClient httpClient = HttpClient.newBuilder().connectTimeout(timeout).build();
+    JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+    requestFactory.setReadTimeout(timeout);
+    this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
   }
 
   public void sendDeniedLoginNotification(String email, String name) {
@@ -41,11 +60,16 @@ public class PushoverProvider {
     sendNotification("GTFS pipeline error", "Phase: " + phase + "\n" + errorMessage);
   }
 
+  /** @return whether Pushover accepted it, which is not the same as it having reached the phone */
+  public boolean sendCommuteReport(CommuteMessage message) {
+    return sendNotification(message.title(), message.text());
+  }
+
   public void sendTestNotification() {
     sendNotification("SL Dashboard test", "Testmeddelande från SL Dashboard.");
   }
 
-  private void sendNotification(String title, String message) {
+  private boolean sendNotification(String title, String message) {
     try {
       var body = new PushoverRequest(apiToken, userKey, title, message);
       restClient.post()
@@ -54,8 +78,10 @@ public class PushoverProvider {
           .body(body)
           .retrieve()
           .toBodilessEntity();
+      return true;
     } catch (Exception e) {
       log.error("Failed to send Pushover notification: {}", e.getMessage());
+      return false;
     }
   }
 
