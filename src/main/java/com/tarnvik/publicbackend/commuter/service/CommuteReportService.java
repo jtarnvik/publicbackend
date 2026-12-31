@@ -1,6 +1,7 @@
 package com.tarnvik.publicbackend.commuter.service;
 
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteAssessment;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteDelivery;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
@@ -54,7 +55,7 @@ public class CommuteReportService {
    * Holds on to the calling thread for a couple of minutes if the bus or the train can't be judged, except for
    * {@link CommuteReportKind#MANUAL}: somebody is waiting for that one, and Cloudflare gives up after 100 s.
    */
-  public void send(CommuteLeg leg, CommuteReportKind kind) {
+  public CommuteDelivery send(CommuteLeg leg, CommuteReportKind kind) {
     CommuteReport report;
     CommuteMessage message;
     try {
@@ -62,12 +63,13 @@ public class CommuteReportService {
       message = CommuteMessageUtil.toMessage(report);
     } catch (RuntimeException e) {
       log.error("Failed to make the commute report for {}", leg, e);
-      pushoverProvider.sendCommuteReport(CommuteMessageUtil.failureMessage(leg));
-      return;
+      CommuteMessage failure = CommuteMessageUtil.failureMessage(leg);
+      return new CommuteDelivery(failure, pushoverProvider.sendCommuteReport(failure));
     }
     boolean sent = pushoverProvider.sendCommuteReport(message);
     log.info("Commute report {} {}: {}, sent: {}", kind, leg, report.getVerdict(), sent);
     save(report, kind, message, sent);
+    return new CommuteDelivery(message, sent);
   }
 
   private CommuteReport createReportPatiently(CommuteLeg leg) {

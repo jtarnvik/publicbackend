@@ -1,6 +1,7 @@
 package com.tarnvik.publicbackend.commuter.port.incoming.rest.mapper;
 
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteAssessment;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteDelivery;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteGap;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
@@ -8,6 +9,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteAssessmentResponse;
+import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteDeliveryResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteGapResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteMetroResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteReportResponse;
@@ -21,6 +23,10 @@ import org.mapstruct.Mapping;
 public interface CommuteMapper {
   @Mapping(target = "createdAt", source = "createdAt", qualifiedBy = LocalTimeFormat.class)
   CommuteReportResponse toResponse(CommuteReport report);
+
+  @Mapping(target = "title", source = "message.title")
+  @Mapping(target = "text", source = "message.text")
+  CommuteDeliveryResponse toResponse(CommuteDelivery delivery);
 
   CommuteAssessmentResponse toResponse(CommuteAssessment assessment);
 

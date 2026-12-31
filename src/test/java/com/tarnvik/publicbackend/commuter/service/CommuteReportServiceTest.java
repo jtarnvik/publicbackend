@@ -1,6 +1,7 @@
 package com.tarnvik.publicbackend.commuter.service;
 
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteAssessment;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteDelivery;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
@@ -72,8 +73,9 @@ class CommuteReportServiceTest {
   void aReportIsSentAndThenSaved() {
     when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
 
-    service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+    CommuteDelivery delivery = service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
 
+    assertThat(delivery).isEqualTo(new CommuteDelivery(pushed(), true));
     InOrder order = inOrder(pushoverProvider, repository);
     order.verify(pushoverProvider).sendCommuteReport(any());
     order.verify(repository).save(any());
@@ -140,8 +142,9 @@ class CommuteReportServiceTest {
     when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
     when(pushoverProvider.sendCommuteReport(any())).thenReturn(false);
 
-    service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+    CommuteDelivery delivery = service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
 
+    assertThat(delivery.sent()).isFalse();
     assertThat(saved().isSent()).isFalse();
   }
 

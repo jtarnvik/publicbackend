@@ -308,6 +308,7 @@ Config: `spring.session.jdbc.initialize-schema=never` — Liquibase creates the 
 | DELETE | `/api/admin/users/{id}` | Admin | Delete an allowed user |
 | GET | `/api/admin/statistics` | Admin | Usage statistics (`routesShared`, `aiInterpretationQueries`, `userCount`) |
 | GET | `/api/admin/commute` | Admin | Whether a commute looks like going smoothly. Param `leg`: `MORNING` or `AFTERNOON`. Returns `verdict` (`GREEN`, `YELLOW`, `RED`, or `UNKNOWN` when there is too little data) and everything behind it: `bus` (null in the afternoon) and `train` with reasons, gaps and every trip, `metro` and, in the afternoon, `weather` from SMHI for information only. Rules and limits are in `CommuteRules` |
+| POST | `/api/admin/commute/send` | Admin | Makes a commute report, sends it as a real push and saves it as `MANUAL`. Param `leg`. Returns the message (`title`, `text`) and `sent`, whether Pushover accepted it. Always 200, and an unknown verdict is not retried, unlike for the scheduled reports, since Cloudflare gives up after 100 s |
 | GET | `/api/public/routes/{id}` | Public | Fetch a shared route by ID; returns `{ routeData }` (serialized Journey JSON) |
 
 ---

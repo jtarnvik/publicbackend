@@ -1,10 +1,13 @@
 package com.tarnvik.publicbackend.commuter;
 
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteAssessment;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteDelivery;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteGap;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportKind;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTripStatus;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
@@ -12,6 +15,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.claude.ClaudeProvider;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
+import com.tarnvik.publicbackend.commuter.service.CommuteReportService;
 import com.tarnvik.publicbackend.commuter.service.CommuteService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,9 +32,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oauth2Login;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -42,6 +48,7 @@ class CommuteEndpointTest {
 
   @Autowired MockMvc mockMvc;
   @MockitoBean CommuteService commuteService;
+  @MockitoBean CommuteReportService commuteReportService;
   @MockitoBean ClaudeProvider claudeProvider;
   @MockitoBean PushoverProvider pushoverProvider;
 
@@ -82,6 +89,27 @@ class CommuteEndpointTest {
       .andExpect(jsonPath("$.weather.window.to").value("12:01:00"))
       .andExpect(jsonPath("$.weather.maxWind").value(4.5))
       .andExpect(jsonPath("$.weather.precipitation").isEmpty());
+  }
+
+  @Test
+  void anAdminCanSendAReportByHand() throws Exception {
+    when(commuteReportService.send(CommuteLeg.AFTERNOON, CommuteReportKind.MANUAL))
+      .thenReturn(new CommuteDelivery(new CommuteMessage("title", "text"), true));
+
+    mockMvc.perform(post("/api/admin/commute/send").param("leg", "AFTERNOON").with(admin()))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.sent").value(true))
+      .andExpect(jsonPath("$.title").value("title"))
+      .andExpect(jsonPath("$.text").value("text"));
+  }
+
+  @Test
+  void nobodyElseCanSendOne() throws Exception {
+    mockMvc.perform(post("/api/admin/commute/send").param("leg", "MORNING").with(oauth2Login()))
+      .andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/admin/commute/send").param("leg", "MORNING"))
+      .andExpect(status().isUnauthorized());
+    verifyNoInteractions(commuteReportService);
   }
 
   @Test
