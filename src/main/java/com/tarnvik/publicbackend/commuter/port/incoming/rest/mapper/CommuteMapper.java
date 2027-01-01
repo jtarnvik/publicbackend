@@ -5,14 +5,18 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteDelivery;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteGap;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMetro;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportDetails;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
+import com.tarnvik.publicbackend.commuter.model.domain.entity.SavedCommuteReport;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteAssessmentResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteDeliveryResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteGapResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteMetroResponse;
+import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteReportDetailsResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteReportResponse;
+import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteReportSummaryResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteTripResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteWeatherResponse;
 import com.tarnvik.publicbackend.commuter.port.incoming.rest.dto.CommuteWindowResponse;
@@ -27,6 +31,11 @@ public interface CommuteMapper {
   @Mapping(target = "title", source = "message.title")
   @Mapping(target = "text", source = "message.text")
   CommuteDeliveryResponse toResponse(CommuteDelivery delivery);
+
+  @Mapping(target = "createdAt", source = "createDate", qualifiedBy = EpochSeconds.class)
+  CommuteReportSummaryResponse toSummaryResponse(SavedCommuteReport saved);
+
+  CommuteReportDetailsResponse toResponse(CommuteReportDetails details);
 
   CommuteAssessmentResponse toResponse(CommuteAssessment assessment);
 

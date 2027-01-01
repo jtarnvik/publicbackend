@@ -1,5 +1,6 @@
 package com.tarnvik.publicbackend.commuter.model.domain.entity;
 
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteFeedback;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
@@ -18,7 +19,11 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDateTime;
 
@@ -28,7 +33,12 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 public class SavedCommuteReport {
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  /** Lenient when reading, since old rows were written by older versions of the report. */
+  private static final ObjectMapper MAPPER = JsonMapper.builder()
+    .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+    .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+    .enable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+    .build();
 
   @TableGenerator(name = "id_generator_commute_report", table = "id_gen", pkColumnName = "gen_name", valueColumnName = "gen_value",
     pkColumnValue = "commute_report_gen", initialValue = 10000, allocationSize = 1)
@@ -70,6 +80,11 @@ public class SavedCommuteReport {
   @Column(name = "details", nullable = false, columnDefinition = "CLOB")
   private String details;
 
+  /** Null until somebody has said how the trip went. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "feedback", length = 20)
+  private CommuteFeedback feedback;
+
   @CreationTimestamp
   @Column(name = "create_date", nullable = false, updatable = false)
   private LocalDateTime createDate;
@@ -89,5 +104,14 @@ public class SavedCommuteReport {
     saved.setMessage(message.title() + "\n" + message.text());
     saved.setDetails(MAPPER.writeValueAsString(report));
     return saved;
+  }
+
+  /**
+   * The report as it was made. What has been added to it since is missing, and what has been removed is ignored.
+   *
+   * @throws JacksonException if the details can't be read at all
+   */
+  public CommuteReport readDetails() {
+    return MAPPER.readValue(details, CommuteReport.class);
   }
 }

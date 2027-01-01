@@ -3,6 +3,7 @@ package com.tarnvik.publicbackend.commuter.model.commute;
 import com.tarnvik.publicbackend.commuter.model.gtfs.livetraffic.DelaySource;
 import lombok.Builder;
 import lombok.Value;
+import lombok.extern.jackson.Jacksonized;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -10,6 +11,7 @@ import java.time.Instant;
 /** One scheduled trip at the boarding stop, matched against what the realtime feeds say about it. */
 @Value
 @Builder
+@Jacksonized
 public class CommuteTrip {
   String tripId;
   String line;

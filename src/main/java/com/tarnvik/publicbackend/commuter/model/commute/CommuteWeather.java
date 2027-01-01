@@ -2,10 +2,12 @@ package com.tarnvik.publicbackend.commuter.model.commute;
 
 import lombok.Builder;
 import lombok.Value;
+import lombok.extern.jackson.Jacksonized;
 
 /** The forecast for the walk home, for information only. Any value but the window can be null, meaning unknown. */
 @Value
 @Builder
+@Jacksonized
 public class CommuteWeather {
   /** When the walk takes place. */
   CommuteWindow window;

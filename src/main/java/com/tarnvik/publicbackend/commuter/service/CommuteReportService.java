@@ -19,7 +19,6 @@ import org.springframework.stereotype.Service;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 /**
  * Makes a commute report, sends it and saves it.
@@ -94,9 +93,7 @@ public class CommuteReportService {
    * reports are ignored, since trying the feature out must not silence the real thing.
    */
   private SavedCommuteReport latestSentToday(CommuteLeg leg) {
-    // The column holds the JVM's local time, which need not be Stockholm's.
-    Instant startOfDay = GtfsTimeUtil.toInstant(GtfsTimeUtil.toLocalDate(Instant.now()).atStartOfDay());
-    LocalDateTime earliest = LocalDateTime.ofInstant(startOfDay, ZoneId.systemDefault());
+    LocalDateTime earliest = GtfsTimeUtil.startOfDayInJvmTime(GtfsTimeUtil.toLocalDate(Instant.now()));
     try {
       return savedCommuteReportRepository
         .findFirstByLegAndSentTrueAndKindNotAndCreateDateGreaterThanEqualOrderByCreateDateDescIdDesc(

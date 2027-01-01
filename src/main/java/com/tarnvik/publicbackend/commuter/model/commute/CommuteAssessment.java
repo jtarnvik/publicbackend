@@ -2,6 +2,7 @@ package com.tarnvik.publicbackend.commuter.model.commute;
 
 import lombok.Builder;
 import lombok.Value;
+import lombok.extern.jackson.Jacksonized;
 
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,7 @@ import java.util.Map;
 /** The verdict on one part of the trip, with every number it was based on. */
 @Value
 @Builder(toBuilder = true)
+@Jacksonized
 public class CommuteAssessment {
   CommuteVerdict verdict;
 

@@ -78,6 +78,14 @@ public class GtfsTimeUtil {
     return LocalDate.ofInstant(instant, ZONE);
   }
 
+  /**
+   * When a day starts in Stockholm, as the {@code create_date} columns would have it. They hold the JVM's local
+   * time, which need not be Stockholm's.
+   */
+  public static LocalDateTime startOfDayInJvmTime(LocalDate date) {
+    return LocalDateTime.ofInstant(toInstant(date.atStartOfDay()), ZoneId.systemDefault());
+  }
+
   /** The wall clock time in Stockholm at the given moment. */
   public static LocalTime toLocalTime(Instant instant) {
     return LocalTime.ofInstant(instant, ZONE);

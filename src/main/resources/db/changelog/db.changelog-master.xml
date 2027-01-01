@@ -47,5 +47,6 @@
     <include file="db/changelog/changes/040-add-favourite-stops-to-user-settings.xml"/>
     <include file="db/changelog/changes/041-add-live-traffic-view-to-user-settings.xml"/>
     <include file="db/changelog/changes/042-create-commute-report-table.xml"/>
+    <include file="db/changelog/changes/043-add-feedback-to-commute-report.xml"/>
 
 </databaseChangeLog>

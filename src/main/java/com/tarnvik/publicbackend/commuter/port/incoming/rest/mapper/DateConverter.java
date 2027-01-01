@@ -54,6 +54,12 @@ public class DateConverter {
     return instant.getEpochSecond();
   }
 
+  /** A {@code create_date}, which holds the JVM's local time. Those columns are never null. */
+  @EpochSeconds
+  public long toEpochSeconds(LocalDateTime dateTime) {
+    return dateTime.atZone(ZoneId.systemDefault()).toEpochSecond();
+  }
+
   /**
    * A duration as whole seconds, boxed so that null survives the crossing. Unlike {@link #toEpochSeconds},
    * null here is a value a caller really can produce and really does mean something — an unknown delay, as

@@ -310,6 +310,9 @@ Config: `spring.session.jdbc.initialize-schema=never` — Liquibase creates the 
 | GET | `/api/admin/statistics` | Admin | Usage statistics (`routesShared`, `aiInterpretationQueries`, `userCount`) |
 | GET | `/api/admin/commute` | Admin | Whether a commute looks like going smoothly. Param `leg`: `MORNING` or `AFTERNOON`. Returns `verdict` (`GREEN`, `YELLOW`, `RED`, or `UNKNOWN` when there is too little data) and everything behind it: `bus` (null in the afternoon) and `train` with reasons, gaps and every trip, `metro` and, in the afternoon, `weather` from SMHI for information only. Rules and limits are in `CommuteRules` |
 | POST | `/api/admin/commute/send` | Admin | Makes a commute report, sends it as a real push and saves it as `MANUAL`. Param `leg`. Returns the message (`title`, `text`) and `sent`, whether Pushover accepted it. Always 200, and an unknown verdict is not retried, unlike for the scheduled reports, since Cloudflare gives up after 100 s |
+| GET | `/api/admin/commute/reports` | Admin | The saved commute reports, newest first, without their numbers. Param `days` (default 10, 1-365) counts calendar days including today. `createdAt` is epoch seconds |
+| GET | `/api/admin/commute/reports/{id}` | Admin | One saved report: `summary` as in the list, and `report` in the same form as `GET /api/admin/commute`. `report` is null when the saved JSON can't be read |
+| PUT | `/api/admin/commute/reports/{id}/feedback` | Admin | How the trip turned out compared with the report: `AS_EXPECTED`, `BETTER`, `WORSE`, or null to take it back |
 | GET | `/api/public/routes/{id}` | Public | Fetch a shared route by ID; returns `{ routeData }` (serialized Journey JSON) |
 
 ---
@@ -364,6 +367,9 @@ Swedish. `CommuteReportService` makes, sends and saves it; `CommuteService` gath
   costs one line of the message and nothing else.
 - **`commute_report` keeps every report**, with the full numbers as JSON in `details`, so that the limits can be tuned
   against what happened. Exceptions: a report that could not be made, and one whose saving failed (logged).
+- **Old rows are read by newer code.** Fields and enum values that are unknown are ignored and missing ones are empty, so
+  `CommuteReport` can change freely, but a renamed field is lost from the old rows. `feedback` says how the trip turned out.
+- **The push links to the frontend's `/#/admin/commute`**, not to one report, since it goes out before the row is saved.
 - **Known weak spots:** one train that does not report can give a false yellow at 15-minute intervals; an outage of
   only the 117's data looks like a red bus; extra trips (`ADDED` in the feed) are not seen; public holidays get a report
   like any other day the schedule covers.

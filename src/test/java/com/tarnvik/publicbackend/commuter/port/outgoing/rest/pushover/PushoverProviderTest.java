@@ -44,7 +44,7 @@ class PushoverProviderTest {
 
   private PushoverProvider provider(Duration timeout) {
     String baseUrl = "http://" + server.getAddress().getAddress().getHostAddress() + ":" + server.getAddress().getPort();
-    return new PushoverProvider("token", "user", baseUrl, timeout);
+    return new PushoverProvider("token", "user", "https://example.com", baseUrl, timeout);
   }
 
   @Test
@@ -56,7 +56,23 @@ class PushoverProviderTest {
     JsonNode body = new ObjectMapper().readTree(received.get());
     assertThat(body.get("title").asString()).isEqualTo(MESSAGE.title());
     assertThat(body.get("message").asString()).isEqualTo(MESSAGE.text());
+    assertThat(body.get("token").asString()).isEqualTo("token");
+    assertThat(body.get("user").asString()).isEqualTo("user");
+    assertThat(body.get("url").asString()).isEqualTo("https://example.com/#/admin/commute");
+    assertThat(body.get("url_title").asString()).isEqualTo("Visa rapporterna");
     assertThat(body.has("priority")).isFalse();
+  }
+
+  @Test
+  void otherNotificationsHaveNoLink() {
+    answerWith(200);
+
+    provider(Duration.ofSeconds(5)).sendTestNotification();
+
+    JsonNode body = new ObjectMapper().readTree(received.get());
+    assertThat(body.get("title").asString()).isEqualTo("SL Dashboard test");
+    assertThat(body.has("url")).isFalse();
+    assertThat(body.has("url_title")).isFalse();
   }
 
   @Test
