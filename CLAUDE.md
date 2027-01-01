@@ -148,8 +148,8 @@ Sourced by `start-publicbackend.sh`, so these resolve the `${DB_URL}`-style plac
 | `FRONTEND_URL` | `https://sl.tarnvik.com` — single url, the OAuth2 redirect target |
 | `ALLOWED_ORIGINS` | Comma-separated CORS allowlist; defaults to `FRONTEND_URL` alone |
 | `ANTHROPIC_API_KEY` | API key for Claude AI deviation interpretation |
-| `PUSHOVER_API_TOKEN` | Pushover app token for error notifications |
-| `PUSHOVER_USER_KEY` | Pushover user key for error notifications |
+| `PUSHOVER_API_TOKEN` | Pushover app token for error notifications and commute reports |
+| `PUSHOVER_USER_KEY` | Pushover user key for error notifications and commute reports |
 | `COMMUTE_MORNING_BUS_WINDOW`, `COMMUTE_MORNING_TRAIN_WINDOW`, `COMMUTE_AFTERNOON_TRAIN_WINDOW`, `COMMUTE_WALK_WINDOW` | When each vehicle is boarded, and when the walk home takes place, `HH:mm-HH:mm`, for the commute report. Optional: without them placeholder times are used. The real times stay out of git |
 | `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON` | When the commute reports are sent: quoted Spring cron expressions, Stockholm time. Optional: the default `-` is off. An empty value stops the startup |
 | `JAVA_OPTS` | Heap and JVM flags, default `-Xmx2g` |
@@ -333,6 +333,7 @@ way when adding a job. It was incomplete once, and the missing `SharedRouteClean
 
 `spring.task.scheduling.pool.size=3`: the memory monitor, the dashboard refresh and the heartbeat must
 be able to run while the GTFS pipeline holds a thread for a long stretch. All three are instant.
+`CommuteReportJob` is the other one that can hold a thread, for a few minutes when it has to retry.
 
 ### Heartbeat
 
@@ -342,6 +343,31 @@ Grafana *Health* dashboard and alert rules (scripts repo, `observability/`) trea
 "down or stuck": this backend can be quiet for hours, so silence alone proves nothing. Keep the text exactly
 `Heartbeat`, and keep it on the normal logger and appender, never a separate one: the point is that it
 proves the whole chain (app → file → Alloy → Loki) and that the scheduler still gets a thread.
+
+---
+
+## Commute Report
+
+A push before each leg of the administrator's commute, saying whether it looks like going smoothly. Messages are in
+Swedish. `CommuteReportService` makes, sends and saves it; `CommuteService` gathers the traffic and the weather;
+`CommuteRules` decides; `CommuteMessageUtil` words it.
+
+- **Rules decide the verdict**: `GREEN` < `UNKNOWN` < `YELLOW` < `RED`, and the worst of the bus and the train counts.
+  The metro and the weather are information only and never change it.
+- **Trains are judged by the gaps between them, buses by punctuality.** A train is taken whenever one comes, so a line
+  where every train is ten minutes late at even intervals is green. The limits are first guesses, all in `CommuteRules`.
+- **Silence means that something is broken.** A failure to make the report is itself sent as a push, and a failed lookup
+  or save never stops one. The only deliberate silence is a recheck where neither the bus nor the train has a new verdict.
+- **An unknown bus or train is retried** twice, a minute apart, since a cold or failed realtime fetch is usually over by
+  then. Not for `MANUAL` reports, where somebody is waiting.
+- **The weather** is SMHI's hourly forecast for Sundbyberg, for the walk home, so only in the afternoon. SMHI being down
+  costs one line of the message and nothing else.
+- **`commute_report` keeps every report**, with the full numbers as JSON in `details`, so that the limits can be tuned
+  against what happened. Exceptions: a report that could not be made, and one whose saving failed (logged).
+- **Known weak spots:** one train that does not report can give a false yellow at 15-minute intervals; an outage of
+  only the 117's data looks like a red bus; extra trips (`ADDED` in the feed) are not seen; public holidays get a report
+  like any other day the schedule covers.
+- **No real travel times in git**, neither windows nor schedules. They are set in `publicbackend.env`.
 
 ---
 

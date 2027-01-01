@@ -19,6 +19,9 @@ import org.mockito.InOrder;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -221,6 +224,30 @@ class CommuteReportServiceTest {
     service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
 
     assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void onlyReportsFromTodayInStockholmAreComparedWith() {
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    ArgumentCaptor<LocalDateTime> earliest = ArgumentCaptor.forClass(LocalDateTime.class);
+    verify(repository).findFirstByLegAndSentTrueAndKindNotAndCreateDateGreaterThanEqualOrderByCreateDateDescIdDesc(
+      eq(CommuteLeg.MORNING), eq(CommuteReportKind.MANUAL), earliest.capture());
+    ZoneId stockholm = ZoneId.of("Europe/Stockholm");
+    assertThat(earliest.getValue().atZone(ZoneId.systemDefault()).toInstant())
+      .isEqualTo(LocalDate.now(stockholm).atStartOfDay(stockholm).toInstant());
+  }
+
+  @Test
+  void aRecheckThatCannotBeMadeIsSaidSo() {
+    sentEarlierToday(CommuteVerdict.GREEN, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenThrow(new IllegalStateException("secret details"));
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("⚠️ Till jobbet: ingen rapport");
   }
 
   @Test

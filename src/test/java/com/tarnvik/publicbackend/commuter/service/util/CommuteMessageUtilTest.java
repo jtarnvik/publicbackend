@@ -117,6 +117,18 @@ class CommuteMessageUtilTest {
   }
 
   @Test
+  void theWeatherComesLastWhenThereIsAProblem() {
+    CommuteReport report = afternoon(part(CommuteVerdict.RED, "a"))
+      .weather(weather(2.1, 3.4).window(WINDOW).build()).cancellationsKnown(false).build();
+
+    assertThat(CommuteMessageUtil.toMessage(report).text().lines()).containsExactly(
+      "Tåg 08:00-08:30: a",
+      "Tunnelbana: 8 tåg i trafik, typisk försening 3 min (5 uppmätta)",
+      "Uppgifter om inställda avgångar saknas.",
+      "Promenaden 08:00-08:30: 2-3°, vind 4 m/s (byar 8), regn 0,6 mm (70 %)");
+  }
+
+  @Test
   void temperaturesBelowZeroAreReadable() {
     assertThat(walk(weather(-3, -1))).contains(": -3 till -1°,");
     assertThat(walk(weather(-1.2, -0.8))).contains(": -1°,");

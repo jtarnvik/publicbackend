@@ -10,6 +10,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportKind;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTrip;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteTripStatus;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteWeather;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
 import com.tarnvik.publicbackend.commuter.model.domain.entity.SavedCommuteReport;
 import com.tarnvik.publicbackend.commuter.model.domain.repository.SavedCommuteReportRepository;
@@ -108,7 +109,8 @@ class SavedCommuteReportTest {
   @Test
   void theDetailsHoldEveryTripAndGapInAReadableForm() {
     CommuteReport report = CommuteReport.builder().leg(CommuteLeg.AFTERNOON).createdAt(NOW)
-      .verdict(CommuteVerdict.YELLOW).train(trainWithEverything(500)).build();
+      .verdict(CommuteVerdict.YELLOW).train(trainWithEverything(500))
+      .weather(CommuteWeather.builder().window(WINDOW).minTemperature(-3.5).snow(true).build()).build();
 
     JsonNode details = new ObjectMapper().readTree(saveAndReload(report, CommuteReportKind.RECHECK, true).getDetails());
 
@@ -122,6 +124,10 @@ class SavedCommuteReportTest {
     assertThat(trip.get("destination").asString()).isEqualTo("Västerhaninge");
     assertThat(trip.get("delay").asString()).isEqualTo("PT1M30S");
     assertThat(trip.get("delaySource").isNull()).isTrue();
+    JsonNode weather = details.get("weather");
+    assertThat(weather.get("minTemperature").asDouble()).isEqualTo(-3.5);
+    assertThat(weather.get("maxWind").isNull()).isTrue();
+    assertThat(weather.get("snow").asBoolean()).isTrue();
   }
 
   private SavedCommuteReport saveMorning(CommuteVerdict verdict, CommuteReportKind kind, boolean sent) {
