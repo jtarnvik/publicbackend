@@ -7,6 +7,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteMessage;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportKind;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
+import com.tarnvik.publicbackend.commuter.model.commute.OfficeDay;
 import com.tarnvik.publicbackend.commuter.model.domain.entity.SavedCommuteReport;
 import com.tarnvik.publicbackend.commuter.model.domain.repository.SavedCommuteReportRepository;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
@@ -24,7 +25,8 @@ import java.time.LocalDateTime;
  * Makes a commute report, sends it and saves it.
  * <p>
  * Silence is supposed to mean that something is broken, so whatever goes wrong here, a push is still attempted.
- * The one exception is a {@link CommuteReportKind#RECHECK} that agrees with what the phone already says.
+ * The exceptions are a day that is known not to be an office day, and a {@link CommuteReportKind#RECHECK} that agrees
+ * with what the phone already says.
  * <p>
  * <b>Deliberately not transactional.</b> Making and sending a report can take minutes, and the only thing written
  * is one row at the end, which the repository gives a transaction of its own.
@@ -39,23 +41,52 @@ public class CommuteReportService {
   private final CommuteService commuteService;
   private final PushoverProvider pushoverProvider;
   private final SavedCommuteReportRepository savedCommuteReportRepository;
+  private final OfficeDayService officeDayService;
   private final Duration retryDelay;
 
   @Autowired
   public CommuteReportService(CommuteService commuteService, PushoverProvider pushoverProvider,
-                              SavedCommuteReportRepository savedCommuteReportRepository) {
-    this(commuteService, pushoverProvider, savedCommuteReportRepository, RETRY_DELAY);
+                              SavedCommuteReportRepository savedCommuteReportRepository,
+                              OfficeDayService officeDayService) {
+    this(commuteService, pushoverProvider, savedCommuteReportRepository, officeDayService, RETRY_DELAY);
   }
 
   CommuteReportService(CommuteService commuteService, PushoverProvider pushoverProvider,
-                       SavedCommuteReportRepository savedCommuteReportRepository, Duration retryDelay) {
+                       SavedCommuteReportRepository savedCommuteReportRepository, OfficeDayService officeDayService,
+                       Duration retryDelay) {
     this.commuteService = commuteService;
     this.pushoverProvider = pushoverProvider;
     this.savedCommuteReportRepository = savedCommuteReportRepository;
+    this.officeDayService = officeDayService;
     this.retryDelay = retryDelay;
   }
 
   /**
+   * Does nothing if the calendar says that today is not an office day. If the calendar can't be read the report is
+   * sent anyway, with a line that says why: one push too many is better than one too few.
+   */
+  public void sendIfOfficeDay(CommuteLeg leg, CommuteReportKind kind) {
+    OfficeDay today = checkToday();
+    if (today == OfficeDay.NO) {
+      log.info("Commute report {} {}: not an office day", kind, leg);
+      return;
+    }
+    send(leg, kind, today == OfficeDay.UNKNOWN);
+  }
+
+  private OfficeDay checkToday() {
+    try {
+      return officeDayService.check(GtfsTimeUtil.toLocalDate(Instant.now()));
+    } catch (RuntimeException e) {
+      // The type only, since a message could contain the link to the calendar, which works as a password.
+      log.error("Failed to find out whether today is an office day: {}", e.getClass().getSimpleName());
+      return OfficeDay.UNKNOWN;
+    }
+  }
+
+  /**
+   * Sends without asking the calendar.
+   * <p>
    * Holds on to the calling thread for a couple of minutes if the bus or the train can't be judged, except for
    * {@link CommuteReportKind#MANUAL}: somebody is waiting for that one, and Cloudflare gives up after 100 s.
    * <p>
@@ -63,6 +94,10 @@ public class CommuteReportService {
    * report sent today, or if none was sent today. It is saved either way.
    */
   public CommuteDelivery send(CommuteLeg leg, CommuteReportKind kind) {
+    return send(leg, kind, false);
+  }
+
+  private CommuteDelivery send(CommuteLeg leg, CommuteReportKind kind, boolean calendarUnreadable) {
     CommuteReport report;
     CommuteMessage message;
     boolean unchanged;
@@ -72,9 +107,11 @@ public class CommuteReportService {
       unchanged = previous != null && hasSameVerdicts(previous, report);
       message = previous == null || unchanged
         ? CommuteMessageUtil.toMessage(report) : CommuteMessageUtil.toChangedMessage(report);
+      message = calendarUnreadable ? CommuteMessageUtil.withCalendarWarning(message) : message;
     } catch (RuntimeException e) {
       log.error("Failed to make the commute report for {}", leg, e);
       CommuteMessage failure = CommuteMessageUtil.failureMessage(leg);
+      failure = calendarUnreadable ? CommuteMessageUtil.withCalendarWarning(failure) : failure;
       return new CommuteDelivery(failure, pushoverProvider.sendCommuteReport(failure));
     }
     if (unchanged) {

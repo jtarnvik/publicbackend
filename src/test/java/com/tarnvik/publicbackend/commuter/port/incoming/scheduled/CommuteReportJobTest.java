@@ -56,9 +56,9 @@ class CommuteReportJobTest {
     job.recheckMorningReport();
     job.sendAfternoonReport();
 
-    verify(service).send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
-    verify(service).send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
-    verify(service).send(CommuteLeg.AFTERNOON, CommuteReportKind.SCHEDULED);
+    verify(service).sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+    verify(service).sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+    verify(service).sendIfOfficeDay(CommuteLeg.AFTERNOON, CommuteReportKind.SCHEDULED);
     verifyNoMoreInteractions(service);
   }
 }

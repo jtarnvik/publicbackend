@@ -62,6 +62,12 @@ public class CommuteMessageUtil {
     return new CommuteMessage("⚠️ %s: ingen rapport".formatted(name(leg)), "Rapporten kunde inte skapas.");
   }
 
+  /** For a report that may be about a day at home, so that nobody wonders why it was sent. */
+  public static CommuteMessage withCalendarWarning(CommuteMessage message) {
+    return new CommuteMessage(message.title(),
+      message.text() + "\nKalendern gick inte att läsa, så rapporten skickas för säkerhets skull.");
+  }
+
   private static String name(CommuteLeg leg) {
     return leg == CommuteLeg.MORNING ? "Till jobbet" : "Hem";
   }

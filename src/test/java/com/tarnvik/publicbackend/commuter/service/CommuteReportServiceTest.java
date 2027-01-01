@@ -9,6 +9,7 @@ import com.tarnvik.publicbackend.commuter.model.commute.CommuteReport;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportKind;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteVerdict;
 import com.tarnvik.publicbackend.commuter.model.commute.CommuteWindow;
+import com.tarnvik.publicbackend.commuter.model.commute.OfficeDay;
 import com.tarnvik.publicbackend.commuter.model.domain.entity.SavedCommuteReport;
 import com.tarnvik.publicbackend.commuter.model.domain.repository.SavedCommuteReportRepository;
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
@@ -44,8 +45,9 @@ class CommuteReportServiceTest {
   private final CommuteService commuteService = mock(CommuteService.class);
   private final PushoverProvider pushoverProvider = mock(PushoverProvider.class);
   private final SavedCommuteReportRepository repository = mock(SavedCommuteReportRepository.class);
+  private final OfficeDayService officeDayService = mock(OfficeDayService.class);
   private final CommuteReportService service =
-    new CommuteReportService(commuteService, pushoverProvider, repository, Duration.ofMillis(1));
+    new CommuteReportService(commuteService, pushoverProvider, repository, officeDayService, Duration.ofMillis(1));
 
   private static CommuteReport report(CommuteVerdict bus, CommuteVerdict train) {
     return CommuteReport.builder().leg(CommuteLeg.MORNING).createdAt(NOW).bus(part(bus)).train(part(train))
@@ -259,6 +261,72 @@ class CommuteReportServiceTest {
     service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
 
     assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void anOfficeDayGetsAnOrdinaryReport() {
+    when(officeDayService.check(LocalDate.now(ZoneId.of("Europe/Stockholm")))).thenReturn(OfficeDay.YES);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+
+    assertThat(pushed().text()).doesNotContain("Kalendern");
+    assertThat(saved().isSent()).isTrue();
+  }
+
+  @Test
+  void nothingIsMadeSentOrSavedOnOtherDays() {
+    when(officeDayService.check(any())).thenReturn(OfficeDay.NO);
+
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+
+    verifyNoInteractions(commuteService, pushoverProvider, repository);
+  }
+
+  @Test
+  void anUnreadableCalendarStillGivesAReportThatSaysSo() {
+    when(officeDayService.check(any())).thenReturn(OfficeDay.UNKNOWN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+    assertThat(pushed().text()).endsWith("\nKalendern gick inte att läsa, så rapporten skickas för säkerhets skull.");
+    assertThat(saved().getMessage()).contains("Kalendern gick inte att läsa");
+  }
+
+  @Test
+  void anUnexpectedErrorInTheCalendarDoesNotStopTheReport() {
+    when(officeDayService.check(any())).thenThrow(new IllegalStateException("secret details"));
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenThrow(new IllegalStateException("secret details"));
+
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+
+    assertThat(pushed()).isEqualTo(new CommuteMessage("⚠️ Till jobbet: ingen rapport",
+      "Rapporten kunde inte skapas.\nKalendern gick inte att läsa, så rapporten skickas för säkerhets skull."));
+  }
+
+  /** At the first report the day was not in the calendar, so nothing was sent for the recheck to agree with. */
+  @Test
+  void aDayAddedAfterTheMorningReportGetsItsReportAtTheRecheck() {
+    when(officeDayService.check(any())).thenReturn(OfficeDay.NO, OfficeDay.YES);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+    service.sendIfOfficeDay(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+    assertThat(saved().getKind()).isEqualTo(CommuteReportKind.RECHECK);
+  }
+
+  @Test
+  void aReportAskedForByHandIgnoresTheCalendar() {
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.MANUAL);
+
+    verifyNoInteractions(officeDayService);
+    assertThat(saved().isSent()).isTrue();
   }
 
   @Test
