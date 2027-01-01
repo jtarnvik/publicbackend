@@ -76,6 +76,17 @@ class PushoverProviderTest {
   }
 
   @Test
+  void theOfficeDaysAreSentWithoutALinkToTheReports() {
+    answerWith(200);
+
+    assertThat(provider(Duration.ofSeconds(5)).sendOfficeWeek(MESSAGE)).isTrue();
+
+    JsonNode body = new ObjectMapper().readTree(received.get());
+    assertThat(body.get("message").asString()).isEqualTo(MESSAGE.text());
+    assertThat(body.has("url")).isFalse();
+  }
+
+  @Test
   void aRefusedReportIsNotSent() {
     answerWith(400);
 

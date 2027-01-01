@@ -79,6 +79,11 @@ public class PushoverProvider {
       .url(frontendUrl + COMMUTE_VIEW_PATH).urlTitle("Visa rapporterna"));
   }
 
+  /** @return whether Pushover accepted it */
+  public boolean sendOfficeWeek(CommuteMessage message) {
+    return send(PushoverRequest.builder().title(message.title()).message(message.text()));
+  }
+
   public void sendTestNotification() {
     sendNotification("SL Dashboard test", "Testmeddelande från SL Dashboard.");
   }

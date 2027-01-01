@@ -17,6 +17,7 @@ import com.tarnvik.publicbackend.commuter.port.outgoing.rest.claude.ClaudeProvid
 import com.tarnvik.publicbackend.commuter.port.outgoing.rest.pushover.PushoverProvider;
 import com.tarnvik.publicbackend.commuter.service.CommuteReportService;
 import com.tarnvik.publicbackend.commuter.service.CommuteService;
+import com.tarnvik.publicbackend.commuter.service.OfficeWeekService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,6 +50,7 @@ class CommuteEndpointTest {
   @Autowired MockMvc mockMvc;
   @MockitoBean CommuteService commuteService;
   @MockitoBean CommuteReportService commuteReportService;
+  @MockitoBean OfficeWeekService officeWeekService;
   @MockitoBean ClaudeProvider claudeProvider;
   @MockitoBean PushoverProvider pushoverProvider;
 
@@ -110,6 +112,22 @@ class CommuteEndpointTest {
     mockMvc.perform(post("/api/admin/commute/send").param("leg", "MORNING"))
       .andExpect(status().isUnauthorized());
     verifyNoInteractions(commuteReportService);
+  }
+
+  @Test
+  void onlyAnAdminCanSendTheOfficeDays() throws Exception {
+    when(officeWeekService.sendComingWeek()).thenReturn(new CommuteDelivery(new CommuteMessage("title", "text"), false));
+
+    mockMvc.perform(post("/api/admin/commute/office-days/send").with(oauth2Login()))
+      .andExpect(status().isForbidden());
+    mockMvc.perform(post("/api/admin/commute/office-days/send"))
+      .andExpect(status().isUnauthorized());
+    verifyNoInteractions(officeWeekService);
+
+    mockMvc.perform(post("/api/admin/commute/office-days/send").with(admin()))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.sent").value(false))
+      .andExpect(jsonPath("$.title").value("title"));
   }
 
   @Test
