@@ -20,10 +20,12 @@ import org.mockito.InOrder;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -156,5 +158,89 @@ class CommuteReportServiceTest {
     assertThatCode(() -> service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED)).doesNotThrowAnyException();
 
     verify(pushoverProvider).sendCommuteReport(any());
+  }
+
+  private void sentEarlierToday(CommuteVerdict bus, CommuteVerdict train) {
+    SavedCommuteReport earlier = new SavedCommuteReport();
+    earlier.setVerdict(CommuteVerdict.worst(bus, train));
+    earlier.setBusVerdict(bus);
+    earlier.setTrainVerdict(train);
+    when(repository.findFirstByLegAndSentTrueAndKindNotAndCreateDateGreaterThanEqualOrderByCreateDateDescIdDesc(
+      eq(CommuteLeg.MORNING), eq(CommuteReportKind.MANUAL), any())).thenReturn(Optional.of(earlier));
+  }
+
+  @Test
+  void anUnchangedRecheckIsSavedButNotSent() {
+    sentEarlierToday(CommuteVerdict.GREEN, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    CommuteDelivery delivery = service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    verifyNoInteractions(pushoverProvider);
+    assertThat(delivery.sent()).isFalse();
+    assertThat(saved().isSent()).isFalse();
+    assertThat(saved().getKind()).isEqualTo(CommuteReportKind.RECHECK);
+    assertThat(saved().getMessage()).startsWith("🟢 Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void aRecheckThatIsWorseIsSentAsChanged() {
+    sentEarlierToday(CommuteVerdict.GREEN, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(report(CommuteVerdict.RED, CommuteVerdict.GREEN));
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🔴 Ändrat! Till jobbet: stora problem");
+    assertThat(saved().isSent()).isTrue();
+  }
+
+  @Test
+  void aProblemThatHasMovedFromTheBusToTheTrainIsSentAsChanged() {
+    sentEarlierToday(CommuteVerdict.RED, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(report(CommuteVerdict.GREEN, CommuteVerdict.RED));
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🔴 Ändrat! Till jobbet: stora problem");
+  }
+
+  @Test
+  void aRecheckThatIsBetterIsSentAsChanged() {
+    sentEarlierToday(CommuteVerdict.RED, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Ändrat! Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void aRecheckIsSentAsAnOrdinaryReportWhenNothingWasSentToday() {
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void aRecheckIsSentWhenTheEarlierReportCannotBeLookedUp() {
+    when(repository.findFirstByLegAndSentTrueAndKindNotAndCreateDateGreaterThanEqualOrderByCreateDateDescIdDesc(
+      any(), any(), any())).thenThrow(new IllegalStateException("no database"));
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
+  }
+
+  @Test
+  void anOrdinaryReportIsSentEvenWhenNothingHasChanged() {
+    sentEarlierToday(CommuteVerdict.GREEN, CommuteVerdict.GREEN);
+    when(commuteService.createReport(CommuteLeg.MORNING)).thenReturn(GREEN);
+
+    service.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+
+    assertThat(pushed().title()).isEqualTo("🟢 Till jobbet: ser bra ut");
   }
 }

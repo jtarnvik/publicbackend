@@ -151,6 +151,7 @@ Sourced by `start-publicbackend.sh`, so these resolve the `${DB_URL}`-style plac
 | `PUSHOVER_API_TOKEN` | Pushover app token for error notifications |
 | `PUSHOVER_USER_KEY` | Pushover user key for error notifications |
 | `COMMUTE_MORNING_BUS_WINDOW`, `COMMUTE_MORNING_TRAIN_WINDOW`, `COMMUTE_AFTERNOON_TRAIN_WINDOW`, `COMMUTE_WALK_WINDOW` | When each vehicle is boarded, and when the walk home takes place, `HH:mm-HH:mm`, for the commute report. Optional: without them placeholder times are used. The real times stay out of git |
+| `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON` | When the commute reports are sent: quoted Spring cron expressions, Stockholm time. Optional: the default `-` is off. An empty value stops the startup |
 | `JAVA_OPTS` | Heap and JVM flags, default `-Xmx2g` |
 
 **`FRONTEND_URL` and `ALLOWED_ORIGINS` must both name the deployed origin, and they fail differently.**
@@ -328,6 +329,7 @@ way when adding a job. It was incomplete once, and the missing `SharedRouteClean
 | `JvmMemoryMonitorJob` | every 10 min (`fixedRate`) | Logs heap, non-heap and old-gen — see I1 in the frontend `CLAUDE.md` for what the numbers meant on Render |
 | `DashboardRefreshJob` | `0 0 * * * *` | Repaints the terminal dashboard hourly. The only clock in that feature — see the Terminal dashboard section |
 | `HeartbeatJob` | every 15 min (`fixedRate`), first at startup | Logs the fixed line `Heartbeat` — see Heartbeat below |
+| `CommuteReportJob` | `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON` (Europe/Stockholm), all off by default | Sends the commute reports as pushes and saves them in `commute_report`. The recheck is always saved, but sent only if the verdict for the bus or the train differs from the latest report sent that day (`MANUAL` ignored) or if none was sent. Can hold its thread for a few minutes, since an unknown bus or train is retried twice |
 
 `spring.task.scheduling.pool.size=3`: the memory monitor, the dashboard refresh and the heartbeat must
 be able to run while the GTFS pipeline holds a thread for a long stretch. All three are instant.

@@ -1,0 +1,36 @@
+package com.tarnvik.publicbackend.commuter.port.incoming.scheduled;
+
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteLeg;
+import com.tarnvik.publicbackend.commuter.model.commute.CommuteReportKind;
+import com.tarnvik.publicbackend.commuter.service.CommuteReportService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/**
+ * Sends the commute reports. Every schedule is off ({@code -}) unless the environment sets it, so development and
+ * tests never send anything, and nobody's travel times end up in this public repository.
+ */
+@Component
+@RequiredArgsConstructor
+public class CommuteReportJob {
+  private static final String ZONE = "Europe/Stockholm";
+
+  private final CommuteReportService commuteReportService;
+
+  @Scheduled(cron = "${app.commute.morning-cron}", zone = ZONE)
+  public void sendMorningReport() {
+    commuteReportService.send(CommuteLeg.MORNING, CommuteReportKind.SCHEDULED);
+  }
+
+  /** A second look just before leaving, which stays silent unless something has changed. */
+  @Scheduled(cron = "${app.commute.recheck-cron}", zone = ZONE)
+  public void recheckMorningReport() {
+    commuteReportService.send(CommuteLeg.MORNING, CommuteReportKind.RECHECK);
+  }
+
+  @Scheduled(cron = "${app.commute.afternoon-cron}", zone = ZONE)
+  public void sendAfternoonReport() {
+    commuteReportService.send(CommuteLeg.AFTERNOON, CommuteReportKind.SCHEDULED);
+  }
+}

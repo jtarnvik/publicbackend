@@ -30,6 +30,15 @@ public class CommuteMessageUtil {
   private CommuteMessageUtil() {}
 
   public static CommuteMessage toMessage(CommuteReport report) {
+    return new CommuteMessage(title(report, name(report.getLeg())), text(report));
+  }
+
+  /** For a verdict that replaces one sent earlier, so that the two aren't taken for the same message. */
+  public static CommuteMessage toChangedMessage(CommuteReport report) {
+    return new CommuteMessage(title(report, "Ändrat! " + name(report.getLeg())), text(report));
+  }
+
+  private static String text(CommuteReport report) {
     boolean green = report.getVerdict() == CommuteVerdict.GREEN;
     List<String> lines = new ArrayList<>();
     if (report.getBus() != null) {
@@ -45,7 +54,7 @@ public class CommuteMessageUtil {
     if (report.getLeg() == CommuteLeg.AFTERNOON) {
       lines.add(describe(report.getWeather()));
     }
-    return new CommuteMessage(title(report), String.join("\n", lines));
+    return String.join("\n", lines);
   }
 
   /** For when there is no report to describe. */
@@ -57,8 +66,7 @@ public class CommuteMessageUtil {
     return leg == CommuteLeg.MORNING ? "Till jobbet" : "Hem";
   }
 
-  private static String title(CommuteReport report) {
-    String leg = name(report.getLeg());
+  private static String title(CommuteReport report, String leg) {
     return switch (report.getVerdict()) {
       case GREEN -> "🟢 %s: ser bra ut".formatted(leg);
       case UNKNOWN -> "⚪ %s: går inte att bedöma".formatted(leg);

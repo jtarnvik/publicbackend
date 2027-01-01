@@ -46,6 +46,16 @@ class CommuteMessageUtilTest {
   }
 
   @Test
+  void aChangedVerdictIsMarkedInTheTitleOnly() {
+    CommuteReport report = morning(part(CommuteVerdict.GREEN, "a"), part(CommuteVerdict.RED, "b")).build();
+
+    CommuteMessage message = CommuteMessageUtil.toChangedMessage(report);
+
+    assertThat(message.title()).isEqualTo("🔴 Ändrat! Till jobbet: stora problem");
+    assertThat(message.text()).isEqualTo(CommuteMessageUtil.toMessage(report).text());
+  }
+
+  @Test
   void aProblemGivesTheReasonsForBothParts() {
     CommuteMessage message = CommuteMessageUtil.toMessage(
       morning(part(CommuteVerdict.GREEN, "a"), part(CommuteVerdict.YELLOW, "b", "c")).build());
