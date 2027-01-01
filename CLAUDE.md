@@ -151,7 +151,9 @@ Sourced by `start-publicbackend.sh`, so these resolve the `${DB_URL}`-style plac
 | `PUSHOVER_API_TOKEN` | Pushover app token for error notifications and commute reports |
 | `PUSHOVER_USER_KEY` | Pushover user key for error notifications and commute reports |
 | `COMMUTE_MORNING_BUS_WINDOW`, `COMMUTE_MORNING_TRAIN_WINDOW`, `COMMUTE_AFTERNOON_TRAIN_WINDOW`, `COMMUTE_WALK_WINDOW` | When each vehicle is boarded, and when the walk home takes place, `HH:mm-HH:mm`, for the commute report. Optional: without them placeholder times are used. The real times stay out of git |
-| `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON` | When the commute reports are sent: quoted Spring cron expressions, Stockholm time. Optional: the default `-` is off. An empty value stops the startup |
+| `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON`, `COMMUTE_WEEK_CRON` | When the commute reports and the weekly list of office days are sent: quoted Spring cron expressions, Stockholm time. Optional: the default `-` is off. An empty value stops the startup |
+| `COMMUTE_CALENDAR_URL` | The public link to the iCloud calendar that marks the office days. **It works as a password.** Optional: without it the schedules decide alone |
+| `COMMUTE_CALENDAR_MARKER` | The title of the events that mark an office day. Needed when there is a link: without it the calendar counts as unreadable |
 | `JAVA_OPTS` | Heap and JVM flags, default `-Xmx2g` |
 
 **`FRONTEND_URL` and `ALLOWED_ORIGINS` must both name the deployed origin, and they fail differently.**
@@ -310,6 +312,7 @@ Config: `spring.session.jdbc.initialize-schema=never` — Liquibase creates the 
 | GET | `/api/admin/statistics` | Admin | Usage statistics (`routesShared`, `aiInterpretationQueries`, `userCount`) |
 | GET | `/api/admin/commute` | Admin | Whether a commute looks like going smoothly. Param `leg`: `MORNING` or `AFTERNOON`. Returns `verdict` (`GREEN`, `YELLOW`, `RED`, or `UNKNOWN` when there is too little data) and everything behind it: `bus` (null in the afternoon) and `train` with reasons, gaps and every trip, `metro` and, in the afternoon, `weather` from SMHI for information only. Rules and limits are in `CommuteRules` |
 | POST | `/api/admin/commute/send` | Admin | Makes a commute report, sends it as a real push and saves it as `MANUAL`. Param `leg`. Returns the message (`title`, `text`) and `sent`, whether Pushover accepted it. Always 200, and an unknown verdict is not retried, unlike for the scheduled reports, since Cloudflare gives up after 100 s |
+| POST | `/api/admin/commute/office-days/send` | Admin | Sends the weekly push with the coming week's office days now. Returns the message and `sent`, as above |
 | GET | `/api/admin/commute/reports` | Admin | The saved commute reports, newest first, without their numbers. Param `days` (default 10, 1-365) counts calendar days including today. `createdAt` is epoch seconds |
 | GET | `/api/admin/commute/reports/{id}` | Admin | One saved report: `summary` as in the list, and `report` in the same form as `GET /api/admin/commute`. `report` is null when the saved JSON can't be read |
 | PUT | `/api/admin/commute/reports/{id}/feedback` | Admin | How the trip turned out compared with the report: `AS_EXPECTED`, `BETTER`, `WORSE`, or null to take it back |
@@ -332,7 +335,7 @@ way when adding a job. It was incomplete once, and the missing `SharedRouteClean
 | `JvmMemoryMonitorJob` | every 10 min (`fixedRate`) | Logs heap, non-heap and old-gen — see I1 in the frontend `CLAUDE.md` for what the numbers meant on Render |
 | `DashboardRefreshJob` | `0 0 * * * *` | Repaints the terminal dashboard hourly. The only clock in that feature — see the Terminal dashboard section |
 | `HeartbeatJob` | every 15 min (`fixedRate`), first at startup | Logs the fixed line `Heartbeat` — see Heartbeat below |
-| `CommuteReportJob` | `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON` (Europe/Stockholm), all off by default | Sends the commute reports as pushes and saves them in `commute_report`. The recheck is always saved, but sent only if the verdict for the bus or the train differs from the latest report sent that day (`MANUAL` ignored) or if none was sent. Can hold its thread for a few minutes, since an unknown bus or train is retried twice |
+| `CommuteReportJob` | `COMMUTE_MORNING_CRON`, `COMMUTE_RECHECK_CRON`, `COMMUTE_AFTERNOON_CRON`, `COMMUTE_WEEK_CRON` (Europe/Stockholm), all off by default | Sends the commute reports as pushes on office days and saves them in `commute_report`. The weekly one tells which office days the calendar has for the coming week, and is not saved. The recheck is always saved, but sent only if the verdict for the bus or the train differs from the latest report sent that day (`MANUAL` ignored) or if none was sent. Can hold its thread for a few minutes, since an unknown bus or train is retried twice |
 
 `spring.task.scheduling.pool.size=3`: the memory monitor, the dashboard refresh and the heartbeat must
 be able to run while the GTFS pipeline holds a thread for a long stretch. All three are instant.
@@ -360,7 +363,16 @@ Swedish. `CommuteReportService` makes, sends and saves it; `CommuteService` gath
 - **Trains are judged by the gaps between them, buses by punctuality.** A train is taken whenever one comes, so a line
   where every train is ten minutes late at even intervals is green. The limits are first guesses, all in `CommuteRules`.
 - **Silence means that something is broken.** A failure to make the report is itself sent as a push, and a failed lookup
-  or save never stops one. The only deliberate silence is a recheck where neither the bus nor the train has a new verdict.
+  or save never stops one. The only deliberate silences are a day that is not an office day,
+  and a recheck where neither the bus nor the train has a new verdict.
+- **Office days come from an iCloud calendar** used for nothing else, read through its public link before every scheduled
+  report (`OfficeCalendarProvider`, `OfficeCalendarUtil`, `OfficeDayService`). `MANUAL` reports never ask it.
+  - **Unreadable is never "no".** The report is then sent on every day the schedules cover, with a line that says why. For the
+    same reason one event that can't be understood makes the whole calendar unreadable: skipping it would look like a day at home.
+  - **The link must never reach the log**, which is copied to Loki. Spring and the JDK put the address in their exception
+    messages, so around the calendar only exception types and status codes are logged, never messages or stack traces.
+  - **Repeating events are not supported**, only their first occurrence counts. The weekly push warns about them, and about
+    events with another title. It exists because a week at home and a week nobody entered look the same.
 - **An unknown bus or train is retried** twice, a minute apart, since a cold or failed realtime fetch is usually over by
   then. Not for `MANUAL` reports, where somebody is waiting.
 - **The weather** is SMHI's hourly forecast for Sundbyberg, for the walk home, so only in the afternoon. SMHI being down
@@ -371,9 +383,9 @@ Swedish. `CommuteReportService` makes, sends and saves it; `CommuteService` gath
   `CommuteReport` can change freely, but a renamed field is lost from the old rows. `feedback` says how the trip turned out.
 - **The push links to the frontend's `/#/admin/commute`**, not to one report, since it goes out before the row is saved.
 - **Known weak spots:** one train that does not report can give a false yellow at 15-minute intervals; an outage of
-  only the 117's data looks like a red bus; extra trips (`ADDED` in the feed) are not seen; public holidays get a report
-  like any other day the schedule covers.
-- **No real travel times in git**, neither windows nor schedules. They are set in `publicbackend.env`.
+  only the 117's data looks like a red bus; extra trips (`ADDED` in the feed) are not seen.
+- **No real travel times in git**, neither windows nor schedules, and neither the calendar's link nor its marker. They are
+  set in `publicbackend.env`.
 
 ---
 
