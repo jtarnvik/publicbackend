@@ -18,6 +18,7 @@ fi
 
 export FOLDER_BASE="$1"
 ENV_FILE="$FOLDER_BASE/publicbackend.env"
+PUSHOVER_FILE="$HOME/.config/secrets/pushover.env"
 LOG_FILE="$FOLDER_BASE/logs/publicbackend.log"
 
 if [ ! -f "$ENV_FILE" ]; then
@@ -26,8 +27,19 @@ if [ ! -f "$ENV_FILE" ]; then
     exit 1
 fi
 
+if [ ! -f "$PUSHOVER_FILE" ]; then
+    echo "Error: $PUSHOVER_FILE not found."
+    echo "It holds the Pushover keys of every sender on this machine: see common/pushover.env.example in the scripts repo."
+    exit 1
+fi
+
 # shellcheck disable=SC1090
 source "$ENV_FILE"
+# Plain KEY=value without export, since Docker and Spring read the same file: set -a exports them
+set -a
+# shellcheck disable=SC1090
+source "$PUSHOVER_FILE"
+set +a
 
 # The deployment runs under the `production` profile. It is activated here rather than left at
 # the defaults so that deployment-only behaviour can be gated positively — @Profile("production"),
